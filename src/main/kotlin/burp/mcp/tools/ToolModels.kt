@@ -230,7 +230,14 @@ data class IntruderBatch(
     val payloads: List<String>,
     // AUTO | HTTP_1 | HTTP_2 | HTTP_2_IGNORE_ALPN
     val httpMode: String? = null,
-    val throttleMs: Int? = null
+    val throttleMs: Int? = null,
+    // When true, each payload's request/response is also saved into the Burp project file:
+    // the Organizer and the Site map, so a user can review the whole batch in the UI after
+    // the run. Default (unset) keeps the batch lightweight and out-of-band.
+    val saveToProject: Boolean? = null,
+    // Optional note prefix attached to each saved Organizer/Site-map item, e.g. the attack
+    // name; the payload is always appended so each item is identifiable.
+    val organizerLabel: String? = null
 )
 
 @Serializable

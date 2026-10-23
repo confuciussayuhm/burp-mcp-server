@@ -3,15 +3,18 @@ package burp.mcp.tools
 import burp.api.montoya.MontoyaApi
 import burp.api.montoya.burpsuite.TaskExecutionEngine.TaskExecutionEngineState.PAUSED
 import burp.api.montoya.burpsuite.TaskExecutionEngine.TaskExecutionEngineState.RUNNING
+import burp.api.montoya.core.Annotations
 import burp.api.montoya.core.BurpSuiteEdition
 import burp.api.montoya.http.HttpMode
 import burp.api.montoya.http.HttpService
 import burp.api.montoya.http.RedirectionMode
 import burp.api.montoya.http.RequestOptions
 import burp.api.montoya.http.message.HttpHeader
+import burp.api.montoya.http.message.HttpRequestResponse
 import burp.api.montoya.http.message.params.HttpParameter
 import burp.api.montoya.http.message.params.HttpParameterType
 import burp.api.montoya.http.message.requests.HttpRequest
+import burp.api.montoya.http.message.responses.HttpResponse
 import burp.mcp.collab.CollaboratorBroker
 import burp.mcp.history.McpRequestHistory
 import burp.mcp.history.McpRequestRecord
@@ -965,7 +968,10 @@ fun Server.registerTools(
         "Runs an Intruder-style batch: takes a base request (baseId from proxy history, or baseContent + " +
         "targetHostname/targetPort/usesHttps), substitutes the literal marker with each payload, sends them " +
         "(optionally throttled with throttleMs), and returns per-payload status/length/timing. Unlike " +
-        "send_to_intruder (UI only), this executes and returns results. Set httpMode to pin the HTTP version."
+        "send_to_intruder (UI only), this executes and returns results. Set httpMode to pin the HTTP version. " +
+        "Every payload's full request/response is recorded in the MCP request log (project file + Request Log " +
+        "tab + get_mcp_request_history), so the batch is reviewable after the fact. Set saveToProject=true to " +
+        "also push each item into Burp's Organizer and Site map, labelled with organizerLabel + the payload."
     ) {
         if (marker.isEmpty()) return@mcpTool "Error: marker must be non-empty."
         if (payloads.isEmpty()) return@mcpTool "Error: payloads list is empty."
@@ -998,11 +1004,29 @@ fun Server.registerTools(
             val start = System.currentTimeMillis()
             try {
                 val resp = if (mode != null) api.http().sendRequest(req, mode) else api.http().sendRequest(req)
+                val sentReq = resp?.request() ?: req
+                val gotResp = resp?.response()
+                // Persist like the send_http* tools: into the MCP request log, which is mirrored
+                // into the .burp project file and surfaced in the Request Log tab and
+                // get_mcp_request_history. Without this an intruder_batch payload left no trace.
+                requestHistory.record(
+                    sentReq, gotResp,
+                    if (mode == HttpMode.HTTP_2 || mode == HttpMode.HTTP_2_IGNORE_ALPN) "HTTP/2" else "HTTP/1.1"
+                )
+                // Opt-in: also surface each item in Burp's own UI, saved in the project.
+                if (saveToProject == true) {
+                    val note = if (organizerLabel != null) "$organizerLabel | $payload" else payload
+                    val rr = HttpRequestResponse.httpRequestResponse(
+                        sentReq, gotResp ?: HttpResponse.httpResponse(), Annotations.annotations(note)
+                    )
+                    try { api.organizer().sendToOrganizer(rr) } catch (_: Exception) {}
+                    try { api.siteMap().add(rr) } catch (_: Exception) {}
+                }
                 results.add(
                     IntruderResult(
                         payload = payload,
-                        statusCode = try { resp?.response()?.statusCode()?.toInt() } catch (_: Exception) { null },
-                        responseLength = try { resp?.response()?.toByteArray()?.length() } catch (_: Exception) { null },
+                        statusCode = try { gotResp?.statusCode()?.toInt() } catch (_: Exception) { null },
+                        responseLength = try { gotResp?.toByteArray()?.length() } catch (_: Exception) { null },
                         timingMs = System.currentTimeMillis() - start
                     )
                 )
