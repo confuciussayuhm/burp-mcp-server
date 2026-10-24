@@ -97,6 +97,7 @@ fun ProxyHttpRequestResponse.toSerializableProxyForm(
     // Per-body character cap for list/browse views. null = no cap (single-item / raw tools).
     maxBodyChars: Int? = null,
     // This item's request/response as other extensions' proxy handlers left it, when the live capturer saw it.
+    // Pass it only through ProxyHandlerCaptureStore.forItem, which checks it is for this item's destination.
     capture: ProxyHandlerCapture? = null
 ): SerializableProxyHttpItem {
     val req = request()

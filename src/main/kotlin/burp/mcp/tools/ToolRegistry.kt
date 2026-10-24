@@ -19,6 +19,7 @@ import burp.mcp.collab.CollaboratorBroker
 import burp.mcp.history.McpRequestHistory
 import burp.mcp.history.McpRequestRecord
 import burp.mcp.history.ProxyHandlerCaptureStore
+import burp.mcp.history.identityOf
 import burp.mcp.intercept.InterceptManager
 import burp.mcp.intercept.MessageResolution
 import burp.mcp.intercept.PendingRequest
@@ -343,7 +344,7 @@ fun Server.registerTools(
         filterProxyHistory(api.proxy().history(), statusCodes, methods, host, mimeTypes, inScopeOnly == true)
             .renderedOnPage { compactJson.encodeToString(it.toSerializableProxyForm(
                 includeRequestBody != false, includeResponseBody != false, includeHeaders != false,
-                maxBodyChars = PROXY_LIST_BODY_CAP, capture = handlerCaptures.get(it.id())
+                maxBodyChars = PROXY_LIST_BODY_CAP, capture = handlerCaptures.forItem(it.id(), identityOf(it.request()))
             )) }
     }
 
@@ -355,7 +356,7 @@ fun Server.registerTools(
         filterProxyHistory(api.proxy().history { it.contains(compiledRegex) }, statusCodes, methods, host, mimeTypes, inScopeOnly == true)
             .renderedOnPage { compactJson.encodeToString(it.toSerializableProxyForm(
                 includeRequestBody != false, includeResponseBody != false, includeHeaders != false,
-                maxBodyChars = PROXY_LIST_BODY_CAP, capture = handlerCaptures.get(it.id())
+                maxBodyChars = PROXY_LIST_BODY_CAP, capture = handlerCaptures.forItem(it.id(), identityOf(it.request()))
             )) }
     }
 
@@ -371,7 +372,7 @@ fun Server.registerTools(
             ?: return@mcpTool "No history item found with ID: $id"
         compactJson.encodeToString(item.toSerializableProxyForm(
             includeRequestBody = true, includeResponseBody = true, includeHeaders = true,
-            includeModifiedVersions = true, capture = handlerCaptures.get(item.id())
+            includeModifiedVersions = true, capture = handlerCaptures.forItem(item.id(), identityOf(item.request()))
         ))
     }
 
@@ -958,7 +959,7 @@ fun Server.registerTools(
         compactJson.encodeToString(
             item.toSerializableProxyForm(
                 includeRequestBody = true, includeResponseBody = true, includeHeaders = true,
-                includeModifiedVersions = true, includeRaw = true, capture = handlerCaptures.get(item.id())
+                includeModifiedVersions = true, includeRaw = true, capture = handlerCaptures.forItem(item.id(), identityOf(item.request()))
             )
         )
     }

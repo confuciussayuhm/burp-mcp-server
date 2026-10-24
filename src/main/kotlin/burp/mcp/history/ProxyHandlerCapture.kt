@@ -3,6 +3,7 @@ package burp.mcp.history
 import burp.api.montoya.MontoyaApi
 import burp.api.montoya.core.Registration
 import burp.api.montoya.http.message.HttpMessage
+import burp.api.montoya.http.message.requests.HttpRequest
 import burp.api.montoya.proxy.http.InterceptedRequest
 import burp.api.montoya.proxy.http.InterceptedResponse
 import burp.api.montoya.proxy.http.ProxyRequestHandler
@@ -15,8 +16,10 @@ import burp.api.montoya.proxy.http.ProxyResponseToBeSentAction
 /**
  * A single proxy message's request and/or response as it stood after the other extensions' proxy
  * handlers ran, observed live as it passed through the proxy pipeline. Keyed by the proxy `messageId()`,
- * which is the same integer as [burp.api.montoya.proxy.ProxyHttpRequestResponse.id] in proxy history — so
- * a history tool can merge the capture back onto the matching history item by id.
+ * which is normally the same integer as [burp.api.montoya.proxy.ProxyHttpRequestResponse.id] in proxy
+ * history, so a history tool can find the capture for a history item by its id. Normally is not always:
+ * after a Burp restart the history ids continue from the project file while the store starts empty, so
+ * an id alone can name another message. [ProxyHandlerCaptureStore.forItem] checks the destination too.
  *
  * WHY THIS EXISTS: an extension can rewrite a body inside its own proxy handlers via `withBody()` +
  * `continueWith()`. That rewritten message is the one that actually flowed, but Montoya's proxy *history*
@@ -25,10 +28,12 @@ import burp.api.montoya.proxy.http.ProxyResponseToBeSentAction
  * Capturing it at the handler stage is the only way to surface it to the MCP history tools.
  *
  * Only the full raw message string is stored per side (headers and body are sliced from it on demand),
- * so each captured message costs one copy, not three.
+ * so each captured message costs one copy, not three. [requestIdentity] is recorded for every request,
+ * body or not, so a response capture can be checked against its history item too.
  */
 data class ProxyHandlerCapture(
     val messageId: Int,
+    val requestIdentity: RequestIdentity? = null,
     val requestRaw: String? = null,
     val responseRaw: String? = null,
 )
@@ -38,18 +43,33 @@ data class ProxyHandlerCapture(
  * messageIds are monotonic, so dropping the oldest insertion drops the stalest message (which will never
  * receive a late response). Not persisted — captures are only meaningful within a live Burp session, and
  * they should never be written into the `.burp` project file.
+ *
+ * Read a capture for a history item with [forItem], which hands it out only when it names the item's
+ * destination; [onMismatch] is told, once per id, about a capture it withheld.
  */
-class ProxyHandlerCaptureStore(private val maxEntries: Int = DEFAULT_MAX_ENTRIES) {
+class ProxyHandlerCaptureStore(
+    private val maxEntries: Int = DEFAULT_MAX_ENTRIES,
+    private val onMismatch: (String) -> Unit = {},
+) {
 
     private val entries = object : LinkedHashMap<Int, ProxyHandlerCapture>(256, 0.75f, false) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, ProxyHandlerCapture>): Boolean =
             size > maxEntries
     }
 
-    fun recordRequest(messageId: Int, raw: String) {
+    /** Ids whose withheld capture was already reported, so a list view does not repeat the report. */
+    private val reportedMismatches = object : LinkedHashMap<Int, Unit>(64, 0.75f, false) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, Unit>): Boolean = size > maxEntries
+    }
+
+    /**
+     * Record a request's destination and, when it has a body, its raw bytes. A request starts a new
+     * message, so whatever an earlier message left under the same id is dropped, not merged.
+     */
+    fun recordRequest(messageId: Int, identity: RequestIdentity?, raw: String?) {
         synchronized(entries) {
-            val existing = entries[messageId]
-            entries[messageId] = (existing ?: ProxyHandlerCapture(messageId)).copy(requestRaw = raw)
+            entries.remove(messageId)
+            entries[messageId] = ProxyHandlerCapture(messageId, requestIdentity = identity, requestRaw = raw)
         }
     }
 
@@ -61,6 +81,27 @@ class ProxyHandlerCaptureStore(private val maxEntries: Int = DEFAULT_MAX_ENTRIES
     }
 
     fun get(messageId: Int): ProxyHandlerCapture? = synchronized(entries) { entries[messageId] }
+
+    /**
+     * The capture for history item [itemId] when it names the same destination as [itemIdentity], the
+     * item's own request. A capture under the id for another destination is some other message and is
+     * withheld, as is one whose request destination was never recorded: the item then reads as Montoya
+     * reports it.
+     */
+    fun forItem(itemId: Int, itemIdentity: RequestIdentity?): ProxyHandlerCapture? {
+        val capture = get(itemId) ?: return null
+        val captured = capture.requestIdentity
+        if (itemIdentity != null && captured != null && captured.sameDestination(itemIdentity)) return capture
+        val firstReport = synchronized(entries) { reportedMismatches.put(itemId, Unit) == null }
+        if (firstReport) {
+            onMismatch(
+                "Proxy capture for history item $itemId withheld: it is for ${captured ?: "an unrecorded request"}, " +
+                    "the item is for ${itemIdentity ?: "an unreadable request"}. The capture store's message ids " +
+                    "do not match this history (a Burp restart, or another client on the listener)."
+            )
+        }
+        return null
+    }
 
     fun size(): Int = synchronized(entries) { entries.size }
 
@@ -95,9 +136,8 @@ class ProxyHandlerCapturer(
 
         override fun handleRequestToBeSent(interceptedRequest: InterceptedRequest): ProxyRequestToBeSentAction {
             runCatching {
-                if (hasBody(interceptedRequest)) {
-                    store.recordRequest(interceptedRequest.messageId(), interceptedRequest.toString())
-                }
+                val raw = if (hasBody(interceptedRequest)) interceptedRequest.toString() else null
+                store.recordRequest(interceptedRequest.messageId(), identityOf(interceptedRequest), raw)
             }
             return ProxyRequestToBeSentAction.continueWith(interceptedRequest)
         }
@@ -132,3 +172,11 @@ class ProxyHandlerCapturer(
 
 private fun hasBody(msg: HttpMessage): Boolean =
     runCatching { msg.bodyToString().isNotEmpty() }.getOrDefault(false)
+
+/** The destination of a Montoya request, or null when it cannot be read. */
+fun identityOf(request: HttpRequest?): RequestIdentity? {
+    if (request == null) return null
+    return runCatching {
+        RequestIdentity.of(request.method(), request.path(), request.httpService()?.host())
+    }.getOrNull()
+}
