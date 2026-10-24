@@ -33,7 +33,7 @@ class BurpMcpExtension : BurpExtension {
         // Capture each proxy message as other extensions' proxy handlers leave it. proxy().history()
         // reads back the as-received bytes (montoya-api #127), so without this a body rewritten by
         // another extension is invisible to the proxy-history tools.
-        val handlerCaptures = ProxyHandlerCaptureStore()
+        val handlerCaptures = ProxyHandlerCaptureStore(onMismatch = { api.logging().logToError(it) })
         val handlerCapturer = ProxyHandlerCapturer(api, handlerCaptures)
         handlerCapturer.register()
 
