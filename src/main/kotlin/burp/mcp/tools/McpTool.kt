@@ -68,19 +68,27 @@ inline fun <reified I : Any> Server.mcpTool(
     })
 }
 
+/**
+ * The items a paginated tool lists, and how to render one of them. A page renders only the items it returns, so
+ * a deep offset costs reading past the skipped items, not rendering them.
+ */
+class PagedItems<T>(private val items: Sequence<T>, private val render: (T) -> String) {
+    /** The items from [offset] to [offset] + [count], rendered and separated by blank lines. */
+    fun page(offset: Int, count: Int): String {
+        val rendered = items.drop(offset).take(count).map(render).toList()
+        return if (rendered.isEmpty()) "Reached end of items" else rendered.joinToString(separator = "\n\n")
+    }
+}
+
+/** These items, listed a page at a time, each rendered with [render] only when it is on the page asked for. */
+fun <T> Sequence<T>.renderedOnPage(render: (T) -> String): PagedItems<T> = PagedItems(this, render)
+
 inline fun <reified I : Paginated> Server.mcpPaginatedTool(
     description: String,
-    crossinline execute: I.() -> Sequence<String>
+    crossinline execute: I.() -> PagedItems<*>
 ) {
     mcpTool<I>(description, execute = {
-        val seq = execute(this)
-        val paginated = seq.drop(offset).take(count).toList()
-
-        if (paginated.isEmpty()) {
-            listOf(TextContent("Reached end of items"))
-        } else {
-            listOf(TextContent(paginated.joinToString(separator = "\n\n")))
-        }
+        listOf(TextContent(execute(this).page(offset, count)))
     })
 }
 

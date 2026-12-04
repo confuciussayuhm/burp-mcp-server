@@ -338,7 +338,7 @@ fun Server.registerTools(
     // 18. get_proxy_http_history (paginated)
     mcpPaginatedTool<GetProxyHttpHistory>(httpHistoryDescription) {
         filterProxyHistory(api.proxy().history(), statusCodes, methods, host, mimeTypes, inScopeOnly == true)
-            .map { compactJson.encodeToString(it.toSerializableProxyForm(
+            .renderedOnPage { compactJson.encodeToString(it.toSerializableProxyForm(
                 includeRequestBody != false, includeResponseBody != false, includeHeaders != false,
                 maxBodyChars = PROXY_LIST_BODY_CAP, capture = handlerCaptures.get(it.id())
             )) }
@@ -350,7 +350,7 @@ fun Server.registerTools(
     ) {
         val compiledRegex = Pattern.compile(regex)
         filterProxyHistory(api.proxy().history { it.contains(compiledRegex) }, statusCodes, methods, host, mimeTypes, inScopeOnly == true)
-            .map { compactJson.encodeToString(it.toSerializableProxyForm(
+            .renderedOnPage { compactJson.encodeToString(it.toSerializableProxyForm(
                 includeRequestBody != false, includeResponseBody != false, includeHeaders != false,
                 maxBodyChars = PROXY_LIST_BODY_CAP, capture = handlerCaptures.get(it.id())
             )) }
@@ -384,7 +384,7 @@ fun Server.registerTools(
     // 19c. get_mcp_request_history (paginated)
     mcpPaginatedTool<GetMcpRequestHistory>(mcpRequestHistoryDescription) {
         filterMcpHistory(requestHistory.list(), statusCodes, methods, host, mimeTypes, inScopeOnly == true)
-            .map { truncateIfNeeded(compactJson.encodeToString(it.toSerializableForm(
+            .renderedOnPage { truncateIfNeeded(compactJson.encodeToString(it.toSerializableForm(
                 includeRequestBody != false, includeResponseBody != false, includeHeaders != false
             ))) }
     }
@@ -401,7 +401,7 @@ fun Server.registerTools(
                         (record.response?.let { compiledRegex.matcher(it.toString()).find() } ?: false)
                 } catch (_: Exception) { false }
             }
-            .map { truncateIfNeeded(compactJson.encodeToString(it.toSerializableForm(
+            .renderedOnPage { truncateIfNeeded(compactJson.encodeToString(it.toSerializableForm(
                 includeRequestBody != false, includeResponseBody != false, includeHeaders != false
             ))) }
     }
@@ -421,21 +421,21 @@ fun Server.registerTools(
     // 20. get_proxy_websocket_history (paginated)
     mcpPaginatedTool<GetProxyWebsocketHistory>("Displays items within the proxy WebSocket history") {
         api.proxy().webSocketHistory().asSequence()
-            .map { truncateIfNeeded(Json.encodeToString(it.toSerializableForm())) }
+            .renderedOnPage { truncateIfNeeded(Json.encodeToString(it.toSerializableForm())) }
     }
 
     // 21. get_proxy_websocket_history_regex (paginated)
     mcpPaginatedTool<GetProxyWebsocketHistoryRegex>("Displays items matching a specified regex within the proxy WebSocket history") {
         val compiledRegex = Pattern.compile(regex)
         api.proxy().webSocketHistory { it.contains(compiledRegex) }.asSequence()
-            .map { truncateIfNeeded(Json.encodeToString(it.toSerializableForm())) }
+            .renderedOnPage { truncateIfNeeded(Json.encodeToString(it.toSerializableForm())) }
     }
 
     // 22-24. Professional Edition tools
     if (api.burpSuite().version().edition() == BurpSuiteEdition.PROFESSIONAL) {
         // 22. get_scanner_issues (paginated)
         mcpPaginatedTool<GetScannerIssues>("Displays information about issues identified by the scanner") {
-            api.siteMap().issues().asSequence().map { Json.encodeToString(it.toSerializableForm()) }
+            api.siteMap().issues().asSequence().renderedOnPage { Json.encodeToString(it.toSerializableForm()) }
         }
 
         // 23. generate_collaborator_payload
@@ -1023,7 +1023,7 @@ fun Server.registerTools(
             .filter { rr ->
                 prefix == null || (try { rr.request()?.url()?.startsWith(prefix) == true } catch (_: Exception) { false })
             }
-            .map { rr ->
+            .renderedOnPage { rr ->
                 val req = try { rr.request() } catch (_: Exception) { null }
                 val resp = try { rr.response() } catch (_: Exception) { null }
                 compactJson.encodeToString(
