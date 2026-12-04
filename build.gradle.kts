@@ -20,7 +20,9 @@ dependencies {
     implementation(libs.mcp.kotlin.sdk)
     implementation(libs.groovy.jsr223)
 
-    testImplementation("junit:junit:4.13.2")
+    testImplementation(kotlin("test"))
+    testImplementation(libs.burp.montoya.api)
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
 java {
@@ -43,6 +45,10 @@ kotlin {
 }
 
 tasks {
+    test {
+        useJUnitPlatform()
+    }
+
     jar {
         enabled = false
     }

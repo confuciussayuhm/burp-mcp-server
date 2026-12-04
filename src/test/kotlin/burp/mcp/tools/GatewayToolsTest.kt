@@ -14,12 +14,12 @@ import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Test
 import javax.management.MBeanServerFactory
 import javax.management.ObjectName
 import javax.management.StandardMBean
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class GatewayToolsTest {
     interface OldMBean {
@@ -135,12 +135,12 @@ class GatewayToolsTest {
     }
 
     private fun CallToolResult.successText(): String {
-        assertTrue("MCP error: $content", isError != true)
+        assertTrue(isError != true, "MCP error: $content")
         return (content.single() as TextContent).text
     }
 
     private fun CallToolResult.errorText(): String {
-        assertTrue("Expected an MCP error: $content", isError == true)
+        assertTrue(isError == true, "Expected an MCP error: $content")
         return (content.single() as TextContent).text
     }
 
@@ -152,30 +152,30 @@ class GatewayToolsTest {
         assertTrue(test.required.isNullOrEmpty())
         assertEquals(Json.parseToJsonElement("""{"domain":{"type":"string"},"gatewayUrls":{"type":"array","items":{"type":"string"}},""" +
             """"path":{"type":"string"},"method":{"type":"string"},"headers":{"type":"array","items":{"type":"string"}},""" +
-            """"timeoutSeconds":{"type":"integer"}}"""), test.properties)
+            """"timeoutSeconds":{"type":"integer"}}""").jsonObject, test.properties)
         val creation = server.tools.getValue("create_aws_gateways").tool.inputSchema
         assertEquals(setOf("targetUrl", "regions"), creation.required?.toSet())
-        assertEquals(Json.parseToJsonElement("""{"targetUrl":{"type":"string"},"stageName":{"type":"string"},"regions":{"type":"array","items":{"type":"string"}},"addToDomainMapping":{"type":"boolean"}}"""), creation.properties)
+        assertEquals(Json.parseToJsonElement("""{"targetUrl":{"type":"string"},"stageName":{"type":"string"},"regions":{"type":"array","items":{"type":"string"}},"addToDomainMapping":{"type":"boolean"}}""").jsonObject, creation.properties)
         val progress = server.tools.getValue("get_aws_gateway_creation_progress").tool.inputSchema
         assertTrue(progress.required.isNullOrEmpty())
-        assertEquals(Json.parseToJsonElement("""{"waitSeconds":{"type":"integer"}}"""), progress.properties)
+        assertEquals(Json.parseToJsonElement("""{"waitSeconds":{"type":"integer"}}""").jsonObject, progress.properties)
         assertTrue(server.tools.getValue("list_domain_mappings").tool.inputSchema.properties.isNullOrEmpty())
         val mapping = server.tools.getValue("set_domain_mapping_state").tool.inputSchema
         assertEquals(setOf("domain", "enabled"), mapping.required?.toSet())
-        assertEquals(Json.parseToJsonElement("""{"domain":{"type":"string"},"enabled":{"type":"boolean"}}"""), mapping.properties)
+        assertEquals(Json.parseToJsonElement("""{"domain":{"type":"string"},"enabled":{"type":"boolean"}}""").jsonObject, mapping.properties)
         assertTrue(server.tools.getValue("list_aws_gateway_regions").tool.inputSchema.properties.isNullOrEmpty())
         val list = server.tools.getValue("list_aws_gateways").tool.inputSchema
         assertEquals(setOf("region", "kind", "position", "targetUrl"), list.properties?.keys)
         assertEquals(listOf("region"), list.required)
         val rotators = server.tools.getValue("list_rotator_gateways").tool.inputSchema
         assertTrue(rotators.required.isNullOrEmpty())
-        assertEquals(Json.parseToJsonElement("""{"regions":{"type":"array","items":{"type":"string"}},"targetUrl":{"type":"string"}}"""), rotators.properties)
+        assertEquals(Json.parseToJsonElement("""{"regions":{"type":"array","items":{"type":"string"}},"targetUrl":{"type":"string"}}""").jsonObject, rotators.properties)
         val deletion = server.tools.getValue("delete_aws_gateways").tool.inputSchema
         assertEquals(listOf("gateways"), deletion.required)
         assertEquals(setOf("gateways"), deletion.properties?.keys)
         val deletionProgress = server.tools.getValue("get_aws_gateway_deletion_progress").tool.inputSchema
         assertTrue(deletionProgress.required.isNullOrEmpty())
-        assertEquals(Json.parseToJsonElement("""{"waitSeconds":{"type":"integer"}}"""), deletionProgress.properties)
+        assertEquals(Json.parseToJsonElement("""{"waitSeconds":{"type":"integer"}}""").jsonObject, deletionProgress.properties)
     }
 
     @Test fun `regions and a default page are each one JMX operation`() {
@@ -215,7 +215,7 @@ class GatewayToolsTest {
             """{"complete":true,"regions":[$east],"gateways":[{"region":"us-east-1","apiId":"ABC","targetUrl":"https://t.invalid"}]}""",
             """{"complete":true,"regions":[$east],"gateways":[{"region":"us-east-1","apiId":"abc","targetUrl":"https://t.invalid","proxyUrl":"https://evil.invalid/"}]}""")) {
             listing = bad
-            assertEquals(bad, "Error: AWS IP Rotator returned an invalid response for rotatorGateways.", call("list_rotator_gateways").errorText())
+            assertEquals("Error: AWS IP Rotator returned an invalid response for rotatorGateways.", call("list_rotator_gateways").errorText(), bad)
         }
         listing = """{"complete":true,"regions":[$east],"gateways":[]}"""
         assertEquals("Error: AWS IP Rotator returned an invalid response for rotatorGateways.",
@@ -226,7 +226,7 @@ class GatewayToolsTest {
         for (args in listOf("""{"regions":[]}""", """{"regions":["us-east-1","us-east-1"]}""", """{"regions":["US-EAST-1"]}""",
             """{"regions":"us-east-1"}""", """{"targetUrl":"ftp://example.invalid"}""", """{"targetUrl":"https://user@example.invalid"}""",
             """{"regions":["us-east-1"],"all":true}""")) {
-            assertTrue(args, call("list_rotator_gateways", args).isError == true)
+            assertTrue(call("list_rotator_gateways", args).isError == true, args)
         }
         assertTrue(calls.isEmpty())
         for (refusal in listOf("Supply distinct REST API regions of the connected AWS partition.",
@@ -237,7 +237,7 @@ class GatewayToolsTest {
         }
         listingFailure = IllegalStateException("AccessDenied for arn:aws:iam::123456789012:user/private")
         val generic = call("list_rotator_gateways").errorText()
-        assertTrue(generic, generic.contains("could not list rotator gateways") && !generic.contains("private"))
+        assertTrue(generic.contains("could not list rotator gateways") && !generic.contains("private"), generic)
     }
 
     @Test fun `deletion sends the whole batch in one JMX call and reports each gateway`() {
@@ -263,7 +263,7 @@ class GatewayToolsTest {
         assertEquals(listOf(listOf("deleteGateways", "us-east-1", "eu-west-1", "us-east-1", "abc123", "def456", "ghi789"),
             listOf("deletionProgress", "20"), listOf("deletionProgress", "0")), calls)
         for (args in listOf("""{"waitSeconds":-1}""", """{"waitSeconds":26}""", """{"waitSeconds":null}""")) {
-            assertTrue(args, call("get_aws_gateway_deletion_progress", args).isError == true)
+            assertTrue(call("get_aws_gateway_deletion_progress", args).isError == true, args)
         }
         assertEquals(3, calls.size)
     }
@@ -284,7 +284,7 @@ class GatewayToolsTest {
             "{$done,\"results\":[$deleted,{\"region\":\"eu-west-1\",\"apiId\":\"def456\",\"status\":\"DELETED\",\"error\":\"X\"},$notFound]}",
             "{$done,\"results\":[$deleted,{\"region\":\"eu-west-1\",\"apiId\":\"def456\",\"status\":\"GONE\"},$notFound]}")) {
             deleteResult = bad
-            assertEquals(bad, "Error: AWS IP Rotator returned an invalid response for deleteGateways.", error())
+            assertEquals("Error: AWS IP Rotator returned an invalid response for deleteGateways.", error(), bad)
         }
     }
 
@@ -296,7 +296,7 @@ class GatewayToolsTest {
             """{"gateways":[{"region":"us-east-1","apiId":"a,b"}]}""", """{"gateways":[{"region":"US-EAST-1","apiId":"abc"}]}""",
             """{"gateways":[{"region":"us-east-1"}]}""", """{"gateways":[{"region":"us-east-1","apiId":"abc","force":true}]}""",
             """{"gateways":[$one],"confirm":true}""", """{"gateways":"all"}""")) {
-            assertTrue(args.take(120), call("delete_aws_gateways", args).isError == true)
+            assertTrue(call("delete_aws_gateways", args).isError == true, args.take(120))
         }
         assertTrue(calls.isEmpty())
     }
@@ -351,7 +351,7 @@ class GatewayToolsTest {
 
     @Test fun `progress rejects out-of-range waits and inconsistent snapshots`() {
         for (args in listOf("""{"waitSeconds":-1}""", """{"waitSeconds":26}""", """{"waitSeconds":null}""", """{"waitSeconds":5.5}""", """{"wait":5}""")) {
-            assertTrue(args, call("get_aws_gateway_creation_progress", args).isError == true)
+            assertTrue(call("get_aws_gateway_creation_progress", args).isError == true, args)
         }
         assertTrue(calls.isEmpty())
         val pending = """{"region":"eu-west-1","status":"CREATING"}"""
@@ -363,8 +363,8 @@ class GatewayToolsTest {
             """{$head,"state":"RUNNING","completed":1,"total":2,"elapsedSeconds":1,"results":[$created,{"region":"eu-west-1","status":"CREATING","apiId":"abc"}]}""",
             """{$head,"state":"DONE","completed":2,"total":2,"elapsedSeconds":1,"results":[$created,$exists]}""")) {
             progressResult = bad
-            assertEquals(bad, "Error: AWS IP Rotator returned an invalid response for creationProgress.",
-                call("get_aws_gateway_creation_progress").errorText())
+            assertEquals("Error: AWS IP Rotator returned an invalid response for creationProgress.",
+                call("get_aws_gateway_creation_progress").errorText(), bad)
         }
         for (refusal in listOf("No gateway creation has started since MCP administration was enabled.",
             "Connect to AWS and enable MCP administration in the rotator's AWS Configuration tab.")) {
@@ -384,7 +384,7 @@ class GatewayToolsTest {
                 (1..17).joinToString(prefix = "[", postfix = "]") { "\"region-$it\"" }).map { "{$url,\"regions\":$it}" } +
             listOf("", "example.invalid", "ftp://example.invalid", "https://user@example.invalid", "https://example.invalid?a", "https://example.invalid#b")
                 .map { "{\"targetUrl\":\"$it\",$regions}" }
-        for (input in args) assertTrue(input, call("create_aws_gateways", input).isError == true)
+        for (input in args) assertTrue(call("create_aws_gateways", input).isError == true, input)
         assertTrue(calls.isEmpty())
     }
 
@@ -406,7 +406,7 @@ class GatewayToolsTest {
             "{$done,\"results\":[{\"region\":\"us-east-1\",\"status\":\"DONE\"},$eu]}",
             "{$done,\"results\":[$created,$eu],\"mapping\":{\"error\":\"private detail\"}}")) {
             creationResult = bad
-            assertEquals(bad, "Error: AWS IP Rotator returned an invalid response for createGateways.", error())
+            assertEquals("Error: AWS IP Rotator returned an invalid response for createGateways.", error(), bad)
         }
         for (refusal in listOf("Enable mapping access in the rotator Domain Mappings tab.",
             "Connect to AWS and enable MCP administration in the rotator's AWS Configuration tab.")) {
@@ -417,16 +417,16 @@ class GatewayToolsTest {
         assertEquals("Error: Another gateway creation is in progress. Follow it with get_aws_gateway_creation_progress.", error())
         creationFailure = Exception("AccessDenied for arn:aws:iam::123456789012:user/private")
         val refusal = error()
-        assertTrue(refusal, refusal.contains("could not create gateways") && !refusal.contains("private"))
+        assertTrue(refusal.contains("could not create gateways") && !refusal.contains("private"), refusal)
     }
 
     @Test fun `creation listing and deletion fail if provider is missing or predates them`() {
         val requests = listOf("create_aws_gateways" to creationArgs, "get_aws_gateway_creation_progress" to "{}",
             "list_rotator_gateways" to "{}", "delete_aws_gateways" to deleteArgs, "get_aws_gateway_deletion_progress" to "{}")
         beans.unregisterMBean(name)
-        for ((tool, args) in requests) assertTrue(tool, call(tool, args).errorText().contains("same Burp instance"))
+        for ((tool, args) in requests) assertTrue(call(tool, args).errorText().contains("same Burp instance"), tool)
         beans.registerMBean(StandardMBean(bean, OldMBean::class.java), name)
-        for ((tool, args) in requests) assertTrue(tool, call(tool, args).errorText().contains("version"))
+        for ((tool, args) in requests) assertTrue(call(tool, args).errorText().contains("version"), tool)
         assertTrue(calls.isEmpty())
     }
 
@@ -463,7 +463,7 @@ class GatewayToolsTest {
             """{"domain":["one","two"],"enabled":true}""", """{"domain":123,"enabled":true}""",
             """{"domain":"one","enabled":"false"}""", """{"domain":"one","enabled":0}""",
             """{"domain":"one","enabled":null}""", """{"domain":"one","enabled":false,"confirm":true}""")) {
-            assertTrue(args, call("set_domain_mapping_state", args).isError == true)
+            assertTrue(call("set_domain_mapping_state", args).isError == true, args)
         }
         assertTrue(call("list_domain_mappings", """{"enable":true}""").isError == true)
         assertTrue(calls.isEmpty())
@@ -529,7 +529,7 @@ class GatewayToolsTest {
         for (names in listOf("""["Cookie"]""", """["X-Trace","Cookie"]""", """[]""", null)) {
             testResult = """{"method":"GET","path":"/",""" + (names?.let { """"headerNames":$it,""" } ?: "") +
                 """"results":[$responded,$awsError]}"""
-            assertEquals(names.toString(), invalid, call("test_aws_gateways", args).errorText())
+            assertEquals(invalid, call("test_aws_gateways", args).errorText(), names.toString())
         }
         testResult = """{"method":"GET","path":"/","headerNames":["Cookie"],"results":[$responded,$awsError]}"""
         assertEquals(invalid, call("test_aws_gateways", """{"gatewayUrls":["$east","$west"]}""").errorText())
@@ -546,7 +546,7 @@ class GatewayToolsTest {
         val silentWithCode = silent.replace("\"error\"", "\"targetAwsError\":\"ForbiddenException\",\"error\"")
         for (result in listOf("[$relayed,$both]", "[$badCode,$awsError]", "[$relayed,$silentWithCode]")) {
             testResult = """{"method":"GET","path":"/","results":$result}"""
-            assertEquals(result, invalid, call("test_aws_gateways", """{"gatewayUrls":["$east","$west"]}""").errorText())
+            assertEquals(invalid, call("test_aws_gateways", """{"gatewayUrls":["$east","$west"]}""").errorText(), result)
         }
     }
 
@@ -578,8 +578,8 @@ class GatewayToolsTest {
             """["NoColon"]""", """[": v"]""", """["Bad Name: v"]""", """["X-A: 1\r\nHost: b"]""", """["X-A: café"]""",
             """["X-A: 1","x-a: 2"]""", """["X-A: ${"a".repeat(4097)}"]"""
         )
-        for (lines in badHeaders) assertEquals(lines, "Error: $headers", call("test_aws_gateways", """{"domain":"d","headers":$lines}""").errorText())
-        for ((args, message) in checks) assertEquals(args, "Error: $message", call("test_aws_gateways", args).errorText())
+        for (lines in badHeaders) assertEquals("Error: $headers", call("test_aws_gateways", """{"domain":"d","headers":$lines}""").errorText(), lines)
+        for ((args, message) in checks) assertEquals("Error: $message", call("test_aws_gateways", args).errorText(), args)
         assertTrue(calls.isEmpty())
     }
 
@@ -599,7 +599,7 @@ class GatewayToolsTest {
         )
         for (result in bad) {
             testResult = result
-            assertEquals(result, invalid, call("test_aws_gateways", urls).errorText())
+            assertEquals(invalid, call("test_aws_gateways", urls).errorText(), result)
         }
     }
 
