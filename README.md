@@ -4,10 +4,10 @@ Burp Suite extension that exposes an MCP server, letting LLM-powered tools inter
 
 ## Features
 
-- **30 MCP tools** across categories: HTTP requests, proxy history, encoding, scanner, Collaborator, intercept, config, editor, Repeater/Intruder
+- MCP tools for HTTP requests, proxy history, encoding, scanner, Collaborator, intercept, config, editor, Repeater/Intruder, and optional Rotator domain mappings, AWS gateway creation, inventory, testing and cleanup
 - **Agent intercept** — hold Burp Proxy traffic so the MCP client can inspect, modify, forward, or drop requests and responses
 - **Streamable HTTP transport** on configurable host:port (default `127.0.0.1:9876`)
-- **No approval prompts** — every tool works as soon as the client connects. Approving individual tool calls is left to your MCP client (e.g. Claude Code's permission prompts), as in [caido-mcp-server](https://github.com/c0tton-fluff/caido-mcp-server)
+- Tool-call approvals are left to your MCP client. [Domain mapping changes](#rotator-domain-mappings), [gateway creation](#gateway-creation) and [gateway cleanup](#aws-gateway-inventory-and-cleanup) apply directly, with no prompt in Burp, once the Rotator's opt-ins are switched on.
 - **Auto-restart** — the server restarts automatically when you change the bind host or port
 
 ## Requirements
@@ -89,11 +89,102 @@ All settings are configurable from the **MCP → Server** tab in Burp Suite and 
 | `host` | String | `127.0.0.1` | Bind address for the HTTP server |
 | `port` | Int | `9876` | Listen port for the HTTP server |
 
-The server has no authentication and no approval step: any program that can reach the port can drive Burp. Keep the bind host on `127.0.0.1` unless you intend to expose it.
+The server has no authentication: any program that can reach the port can call its tools. Keep the bind host on `127.0.0.1` unless you intend to expose it. The Rotator checks below apply only to its gateway administration interface; they are not access controls for the MCP server.
 
 Requests sent by a web browser (anything carrying an `Origin` header) are refused with `403`, so a web page open in your browser cannot drive Burp — including through DNS rebinding. MCP clients such as Claude Code send no `Origin` header and are unaffected; browser-based MCP clients are not supported.
 
 ## Tools
+
+### Rotator domain mappings
+
+Load a compatible AWS IP Rotator in the **same Burp instance** and enable mapping access in its **Domain Mappings** tab. These two tools use the local MBean `burp.rotator:type=GatewayAdministration,version=1`. Mapping access is separate from the AWS Configuration opt-in below. Neither tool contacts AWS or sends target traffic.
+
+| Tool | Required arguments | JMX operation and JSON result |
+|------|--------------------|-------------------------------|
+| `list_domain_mappings` | None | `mappingStates()` returns `masterEnabled` and a `mappings` array. Each row has `domain`, its configured `enabled` flag, its `effective` flag and integer `gatewayCount`. A mapping can be enabled but not effective when the master switch is off. |
+| `set_domain_mapping_state` | `domain` (exact string from the list), `enabled` (JSON `true` or `false`) | `setMappingState(String, boolean)` returns `domain`, the resulting configured `enabled` value, its `effective` value and `status`: `APPLIED` or `UNCHANGED`. |
+
+For example, `{"domain":"example.invalid","enabled":false}` pauses one existing mapping. The change applies immediately, is saved with the Burp project and shows in the Domain Mappings table; other mappings are untouched. `UNCHANGED` means the mapping was already in the requested state. Neither tool can switch on mapping access, set the master switch or change a batch of mappings. Provider refusals, such as an unknown domain, are MCP errors (`isError: true`).
+
+### Gateway testing
+
+`test_aws_gateways` sends one request through each chosen gateway, all at once, so you can see which gateways work, region by region. It does not change routing, and the master switch and mapping state do not apply to it. Each request is sent straight to the gateway URL, and it appears in Burp's Logger.
+
+| Argument | Meaning |
+|----------|---------|
+| `domain` | Test every gateway of this domain mapping (exact string from `list_domain_mappings`). Needs mapping access in the Domain Mappings tab. |
+| `gatewayUrls` | Or test 1–32 gateway URLs of the form `https://<api-id>.execute-api.<region>.amazonaws.com/<stage>/`, such as `proxyUrl` from `list_rotator_gateways` or `create_aws_gateways`. Needs the MCP administration opt-in in AWS Configuration. |
+| `path` | Default `/`. Appended to the gateway's stage path, as the Rotator does for real traffic, so the target receives this path. A query string is allowed; spaces and fragments are not. |
+| `method` | `GET` (default) or `HEAD`. |
+| `headers` | Optional. Up to 20 `"Name: value"` lines, such as `"Cookie: a=b"`, added to every test request. Each name once; values are printable ASCII up to 4096 characters. `Host`, `Connection`, `Content-Length`, `Transfer-Encoding`, `Upgrade`, `TE`, `Trailer`, `Keep-Alive`, `Proxy-Connection` and `Expect` are refused, because the gateway and Burp set them. |
+| `timeoutSeconds` | 1–20, default 10. |
+
+Supply `domain` or `gatewayUrls`, not both. `testGateways(String, String[], String, String, String[], int)` returns `method`, `path`, `domain` (domain tests only), `headerNames` (only when headers were sent; header values are never echoed) and a `results` entry per gateway, in order, with `gatewayUrl`, `region`, `apiId`, `status`, `elapsedMs` and:
+
+| `status` | Meaning |
+|----------|---------|
+| `RESPONDED` | The request went through the gateway and the target answered. `httpStatus` is the target's status, with `contentType`, `bodyLength` and the first 200 characters as `bodyPreview`. When the target is itself served by API Gateway and answered with one of its errors, `targetAwsError` holds that error type; the rotator gateway worked. |
+| `AWS_ERROR` | The rotator gateway answered without reaching the target. `awsError` is its `x-amzn-ErrorType`, for example `ForbiddenException` or `MissingAuthenticationTokenException` for a deleted gateway or wrong stage. |
+| `NO_RESPONSE` | Nothing came back. `error` is `Timeout`, `NoResponse` or `SendFailed`. |
+
+The two error cases are told apart by API Gateway's `x-amzn-Remapped-*` response headers. API Gateway adds them only to a response it relays from the backend, so an `x-amzn-ErrorType` that arrives with them came from the target, and one without them came from the rotator gateway.
+
+### Gateway creation
+
+`create_aws_gateways` creates rotator gateways (AWS API Gateway REST APIs) in the AWS account the AWS IP Rotator is connected to, one per region, with no prompt in Burp. It needs **Allow MCP gateway inventory, creation and cleanup** in the Rotator's AWS Configuration tab. Supply one HTTP(S) base `targetUrl` without credentials, query or fragment, and a nonempty `regions` array of up to 16 distinct region names from the Rotator UI. Omit `stageName` to use `v1`; an explicit stage must be 1–128 letters, digits, underscores or hyphens. Set `addToDomainMapping` to `true` to add the new gateways to the target host's domain mapping; that also needs mapping access in the Domain Mappings tab.
+
+```json
+{"targetUrl":"https://example.invalid/base","regions":["us-east-1","eu-west-1"],"addToDomainMapping":true}
+```
+
+The adapter calls `createGateways(String, String, String[], boolean)` once on `burp.rotator:type=GatewayAdministration,version=1`. The Rotator first reads the REST inventory of each region, up to 8 regions at a time. It creates a gateway only where the complete inventory shows no rotator gateway for the same target.
+
+Creating gateways in many regions can take longer than an MCP client waits for one tool call, so the tool returns after at most 25 seconds. The work continues in Burp either way. The result reports the run so far:
+
+- `state`: `RUNNING` or `COMPLETE`
+- `completed` and `total`: regions finished out of regions requested
+- `elapsedSeconds`: time since the run started
+- `results`: one entry per requested region, in request order
+
+While `state` is `RUNNING`, call `get_aws_gateway_creation_progress` until it reports `COMPLETE`. Its optional `waitSeconds` (0–25, default 20) is how long it waits for the run to finish before it returns the latest snapshot, in the same shape. It reports the latest run since MCP administration was enabled, and does not contact AWS itself.
+
+| `status` | Meaning |
+|---|---|
+| `QUEUED`, `CHECKING`, `CREATING` | Still running: waiting for a worker, reading that region's inventory, or creating the gateway. |
+| `CREATED` | New gateway; `apiId` and `proxyUrl` are set. |
+| `EXISTS` | The Rotator already made a gateway for this target URL in that region; `apiIds` lists them. Nothing was created. |
+| `UNVERIFIED` | The region's API list or a candidate gateway could not be read, so nothing was created. |
+| `FAILED` | AWS refused or the call failed; `error` is the AWS error code. An `apiId` here is an API whose stage did not deploy: delete it with `delete_aws_gateways`. |
+
+With `addToDomainMapping`, a `mapping` object appears once the run is `COMPLETE`. It reports the `domain`, how many gateways were `added`, the new `gatewayCount`, and the mapping's `enabled` and `effective` states. A new mapping starts enabled. The tool never changes the master switch. Only one creation runs at a time; a second call before the first completes returns an MCP error (`isError: true`) that points to the progress tool. A missing opt-in and an incompatible or missing Rotator are MCP errors too.
+
+### AWS gateway inventory and cleanup
+
+Load a compatible AWS IP Rotator extension in the **same Burp instance**, connect it to AWS, then enable the MCP opt-in under **AWS Configuration**. Reconnecting disables the opt-in; enable it again before use. This extension calls the JVM platform MBeanServer at `burp.rotator:type=GatewayAdministration,version=1`. It opens no additional listener, takes no AWS credentials, and uses no remote JMX connection.
+
+| Tool | Arguments | JMX operation and result |
+|------|-----------|--------------------------|
+| `list_aws_gateway_regions` | None | `regions()` returns `partition` and `regions` with separate `REST` and `V2` region lists. |
+| `list_aws_gateways` | `region` (required), `kind` (`REST` by default, `V2` for HTTP/WebSocket), `position` and `targetUrl` (both default to `""`) | `list(region, kind, position, targetUrl)` reads **one page** of general AWS inventory and returns `region`, `kind`, `status`, `items`, `nextPosition` and, when applicable, `error`. |
+| `list_rotator_gateways` | `regions` (optional, defaults to the 16 regions of the Create Gateway form), `targetUrl` (optional filter) | `rotatorGateways(regions, targetUrl)` reads **every page** of each region and returns `complete`, one `regions` entry per scanned region, and `gateways`: each rotator gateway's `region`, `apiId`, `name`, `createdDate`, backend `targetUrl` and `proxyUrl`. |
+| `delete_aws_gateways` | `gateways` (required): 1 to 500 distinct `{region, apiId}` pairs | `deleteGateways(regions, apiIds)` starts one deletion run and returns its progress within 25 seconds. |
+| `get_aws_gateway_deletion_progress` | `waitSeconds` (optional, 0–25, default 20) | `deletionProgress(waitSeconds)` returns the latest deletion run in the same shape. It does not contact AWS. |
+
+A **rotator gateway** is a REST API with the shape the Rotator creates and its AWS Gateways table lists: a `/{proxy+}` resource whose `ANY` method is an `HTTP_PROXY` integration to `<backend>/{proxy}`. Who created it, and from which Burp project, does not matter. `list_rotator_gateways` is the way to find all of them: a region's `status` is `COMPLETE`, `PARTIAL` (`uninspected` APIs could not be checked), `ERROR` (with a code such as `ACCESS_DENIED`) or `TIMEOUT` (the scan stops after 25 seconds), and `complete` is true only when every region is `COMPLETE`. The backend URL is read from the integration; nothing is sent to it.
+
+For general inventory with `list_aws_gateways`, start with `list_aws_gateway_regions`. For each kind, visit every region in **that kind's** list. Start each traversal with an empty `position`, then pass each nonempty `nextPosition` unchanged into the next call with the same region, kind and filter. An empty `items` array on a filtered page is not the end if a cursor remains. `COMPLETE` describes only the current page. On `PARTIAL`, filtered rows with `targetMatch: "UNKNOWN"` could not be checked; do not count them as matches or nonmatches. `ERROR` means unreadable, not empty.
+
+To delete all rotator gateways, pass every `{region, apiId}` that `list_rotator_gateways` returned to `delete_aws_gateways`; to delete some, pass those. There is no wildcard. Each gateway is checked again before deletion, and the whole REST API, including all stages, is deleted. There is no prompt in Burp. Deletion results come back in request order, with these statuses:
+
+| `status` | Meaning |
+|---|---|
+| `QUEUED`, `CHECKING`, `DELETING` | Still running. |
+| `DELETED` | AWS deleted the REST API. |
+| `NOT_FOUND` | The API was already gone. Its AWS Gateways row and mapping entries are cleared. |
+| `REFUSED` | Nothing was deleted. `error` is `NotARotatorGateway` (another kind of API) or `MappingAccessDisabled` (a domain mapping uses it; enable mapping access in Domain Mappings). |
+| `FAILED` | `error` is the AWS error code, `SessionChanged` (the opt-in was cleared or AWS reconnected) or `InternalError`. |
+
+A deleted gateway is removed from every domain mapping that used it, reported in a `mappings` array; `mappingError: "MappingUpdateFailed"` means AWS deleted it but a mapping could not be updated. AWS throttles REST API deletion per account and region to about one every 30 seconds, so a large batch takes minutes: regions run in parallel, and gateways within a region run in order. While `state` is `RUNNING`, call `get_aws_gateway_deletion_progress` until it reports `COMPLETE`. Only one deletion run at a time; a second call before the first completes returns an MCP error that points to the progress tool. V2 APIs are inventory-only. Invocation failures (for example, Rotator unloaded or the opt-in missing) are MCP errors (`isError: true`). These tools cannot change rotation or routing, or send traffic to the target; [`test_aws_gateways`](#gateway-testing) is the one gateway tool that does.
 
 ### HTTP Requests
 

@@ -194,6 +194,7 @@ fun Server.registerTools(
     collaborator: CollaboratorBroker,
     handlerCaptures: ProxyHandlerCaptureStore
 ) {
+    registerGatewayTools()
 
     // 1. send_http1_request
     mcpTool<SendHttp1Request>("Issues an HTTP/1.1 request and returns the response.") {

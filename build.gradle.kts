@@ -19,6 +19,8 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.mcp.kotlin.sdk)
     implementation(libs.groovy.jsr223)
+
+    testImplementation("junit:junit:4.13.2")
 }
 
 java {
