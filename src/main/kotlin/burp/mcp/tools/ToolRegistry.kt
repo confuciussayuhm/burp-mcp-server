@@ -234,20 +234,13 @@ fun Server.registerTools(
     }
 
     // 3. create_repeater_tab
-    mcpTool<CreateRepeaterTab>(
-        "Creates a new Repeater tab with the specified HTTP request. The request line and headers are given " +
-        "CRLF line endings and the blank line that ends them is added when missing, so LF-only content makes a " +
-        "tab that sends on HTTP/1.1 and on HTTP/2. The body is kept byte for byte."
-    ) {
+    mcpTool<CreateRepeaterTab>("Creates a new Repeater tab with the specified HTTP request. $CRLF_HEADER_BLOCK") {
         val request = HttpRequest.httpRequest(toMontoyaService(), withCrlfHeaderBlock(content))
         api.repeater().sendToRepeater(request, tabName)
     }
 
     // 4. send_to_intruder
-    mcpTool<SendToIntruder>(
-        "Sends an HTTP request to Intruder. The request line and headers are given CRLF line endings and the " +
-        "blank line that ends them is added when missing; the body is kept byte for byte."
-    ) {
+    mcpTool<SendToIntruder>("Sends an HTTP request to Intruder. $CRLF_HEADER_BLOCK") {
         val request = HttpRequest.httpRequest(toMontoyaService(), withCrlfHeaderBlock(content))
         api.intruder().sendToIntruder(request, tabName)
     }

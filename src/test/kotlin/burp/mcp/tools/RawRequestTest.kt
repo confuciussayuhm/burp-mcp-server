@@ -14,8 +14,8 @@ class RawRequestTest {
     @Test fun `the body is passed through byte for byte`() {
         val body = "line one\nline two\r\nline three\r\rtail\n\n"
         assertEquals(
-            "POST /a HTTP/1.1\r\nHost: example.com\r\nContent-Length: 40\r\n\r\n$body",
-            withCrlfHeaderBlock("POST /a HTTP/1.1\nHost: example.com\nContent-Length: 40\n\n$body")
+            "POST /a HTTP/1.1\r\nHost: example.com\r\nContent-Length: 37\r\n\r\n$body",
+            withCrlfHeaderBlock("POST /a HTTP/1.1\nHost: example.com\nContent-Length: 37\n\n$body")
         )
     }
 
@@ -31,6 +31,20 @@ class RawRequestTest {
         val withBody = "POST /a HTTP/1.1\r\nHost: example.com\r\nContent-Length: 7\r\n\r\na=1\nb=2"
         assertEquals(bodyless, withCrlfHeaderBlock(bodyless))
         assertEquals(withBody, withCrlfHeaderBlock(withBody))
+    }
+
+    @Test fun `blank lines before the request line are dropped`() {
+        assertEquals(
+            "GET /a HTTP/1.1\r\nHost: example.com\r\n\r\n",
+            withCrlfHeaderBlock("\n\r\nGET /a HTTP/1.1\nHost: example.com\n\n")
+        )
+    }
+
+    @Test fun `extra carriage returns at the end of a header line are dropped`() {
+        assertEquals(
+            "GET /a HTTP/1.1\r\nHost: example.com\r\n\r\nbody",
+            withCrlfHeaderBlock("GET /a HTTP/1.1\r\r\nHost: example.com\r\r\n\r\r\nbody")
+        )
     }
 
     @Test fun `a header block mixing CRLF and LF lines gets CRLF throughout`() {

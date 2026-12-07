@@ -197,8 +197,8 @@ A deleted gateway is removed from every domain mapping that used it, reported in
 
 | Tool | Description |
 |------|-------------|
-| `create_repeater_tab` | Create a new Repeater tab with a request. The request line and headers get CRLF line endings, and the blank line that ends them is added when missing, so LF-only content makes a tab that sends on HTTP/1.1 and on HTTPS targets with HTTP/2 on. The body is kept byte for byte, so its length does not change. |
-| `send_to_intruder` | Send a request to Intruder. Its request line and headers are normalised the same way as `create_repeater_tab`'s; the body is kept byte for byte. |
+| `create_repeater_tab` | Create a new Repeater tab with a request. Its request line and headers get CRLF line endings and a closing blank line, so LF-only content works on HTTP/1.1 and HTTP/2; the body is passed through unchanged |
+| `send_to_intruder` | Send a request to Intruder, with its request line and headers normalised as for `create_repeater_tab` |
 | `set_task_execution_engine_state` | Pause or resume Burp's task execution engine |
 | `set_proxy_intercept_state` | Enable or disable Burp's own Proxy → Intercept (not visible to MCP tools — see [Agent Intercept](#agent-intercept)) |
 | `get_active_editor_contents` | Get contents of the active message editor |

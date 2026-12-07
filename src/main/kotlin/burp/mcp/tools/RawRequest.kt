@@ -1,10 +1,14 @@
 package burp.mcp.tools
 
+/** Tool-description sentence for the tools that pass their content through [withCrlfHeaderBlock]. */
+internal const val CRLF_HEADER_BLOCK = "The request line and headers get CRLF line endings and the blank line that " +
+    "ends them, so LF-only content works on HTTP/1.1 and on HTTP/2. The body is passed through unchanged."
+
 /**
  * Returns [content], a raw HTTP request, with its header block (request line and headers) ending every
- * line in CRLF. The header block ends at the first empty line; everything after that line is the body,
- * returned unchanged so its bytes and length stay as given. A request with no empty line has no body, and
- * gets the blank line that closes its header block.
+ * line in CRLF. Blank lines before the request line are dropped, as HTTP parsers do. The header block ends
+ * at the next empty line; everything after that line is the body, returned unchanged. A request with no
+ * empty line has no body, and gets the blank line that closes its header block.
  */
 internal fun withCrlfHeaderBlock(content: String): String {
     val out = StringBuilder(content.length + 16)
@@ -12,9 +16,10 @@ internal fun withCrlfHeaderBlock(content: String): String {
     while (pos < content.length) {
         val lf = content.indexOf('\n', pos)
         val end = if (lf < 0) content.length else lf
-        val line = content.substring(pos, end).removeSuffix("\r")
+        val line = content.substring(pos, end).trimEnd('\r')
         pos = end + 1
         if (line.isEmpty()) {
+            if (out.isEmpty()) continue
             out.append("\r\n")
             if (pos < content.length) out.append(content, pos, content.length)
             return out.toString()
