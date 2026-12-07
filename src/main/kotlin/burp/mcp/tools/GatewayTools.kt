@@ -4,6 +4,7 @@ import io.modelcontextprotocol.kotlin.sdk.server.Server
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -11,6 +12,8 @@ import kotlinx.serialization.json.JsonTransformingSerializer
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.longOrNull
 import java.lang.management.ManagementFactory
 import java.net.URI
 import java.net.URISyntaxException
@@ -186,33 +189,7 @@ internal data class TestAwsGateways(
     val timeoutSeconds: Int? = DEFAULT_TEST_TIMEOUT
 )
 
-@Serializable
 private enum class ProbeStatus { RESPONDED, AWS_ERROR, NO_RESPONSE }
-
-@Serializable
-private data class GatewayProbe(
-    val gatewayUrl: String,
-    val region: String? = null,
-    val apiId: String? = null,
-    val status: ProbeStatus,
-    val httpStatus: Int? = null,
-    val elapsedMs: Long,
-    val awsError: String? = null,
-    val targetAwsError: String? = null,
-    val contentType: String? = null,
-    val bodyLength: Int? = null,
-    val bodyPreview: String? = null,
-    val error: String? = null
-)
-
-@Serializable
-private data class GatewayTestResult(
-    val domain: String? = null,
-    val method: String,
-    val path: String,
-    val headerNames: List<String>? = null,
-    val results: List<GatewayProbe>
-)
 
 private const val MAX_TEST_HEADERS = 20
 private const val MAX_TEST_HEADER_VALUE = 4096
@@ -430,18 +407,89 @@ private fun DeletionResult.isConsistent(): Boolean {
         (state == JobState.RUNNING || finished == total)
 }
 
-private fun GatewayProbe.isValid(): Boolean {
-    val noReply = httpStatus == null && awsError == null && targetAwsError == null && contentType == null &&
-        bodyLength == null && bodyPreview == null
-    return elapsedMs >= 0 && (region == null || regionPattern.matches(region)) && (apiId == null || restApiId.matches(apiId)) &&
-        (contentType == null || contentType.length <= 128) && (bodyPreview == null || bodyPreview.length <= PREVIEW_CHARS) &&
-        (bodyLength == null || bodyLength >= 0) && when (status) {
-        ProbeStatus.RESPONDED -> httpStatus != null && httpStatus in 100..599 && bodyLength != null && awsError == null &&
-            (targetAwsError == null || errorCode.matches(targetAwsError)) && error == null
-        ProbeStatus.AWS_ERROR -> httpStatus != null && httpStatus in 100..599 && bodyLength != null &&
-            awsError != null && errorCode.matches(awsError) && targetAwsError == null && error == null
-        ProbeStatus.NO_RESPONSE -> noReply && error != null && errorCode.matches(error)
+/** Carries the part of a provider reply that breaks the contract, such as results[3].contentType; never provider data. */
+private class ContractBreach(val part: String) : RuntimeException(part, null, false, false)
+
+private fun JsonElement.stringOrNull(): String? = (this as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content
+
+/** A JSON integer written the plain way; `95.0`, `1e2`, `095` and `"95"` are not. */
+private fun JsonElement.plainLongOrNull(): Long? =
+    (this as? JsonPrimitive)?.takeUnless(JsonPrimitive::isString)?.longOrNull?.takeIf { it.toString() == content }
+
+/**
+ * One object of a provider reply, read field by field. Each read takes the rule its value must meet, null when absent, so
+ * a field that breaks the contract is named by its path.
+ */
+private class ReplyFields(private val obj: JsonObject, private val at: String) {
+    private val read = mutableSetOf<String>()
+
+    private fun path(key: String) = if (at.isEmpty()) key else "$at.$key"
+    fun breach(key: String): Nothing = throw ContractBreach(path(key))
+
+    private fun <T> field(key: String, convert: (JsonElement) -> T?, rule: (T?) -> Boolean): T? {
+        read += key
+        val value = obj[key]?.let { convert(it) ?: breach(key) }
+        return if (rule(value)) value else breach(key)
     }
+    fun string(key: String, rule: (String?) -> Boolean) = field(key, JsonElement::stringOrNull, rule)
+    fun long(key: String, rule: (Long?) -> Boolean) = field(key, JsonElement::plainLongOrNull, rule)
+    fun strings(key: String, rule: (List<String>?) -> Boolean) = field(key, { array ->
+        (array as? JsonArray)?.mapIndexed { i, e -> e.stringOrNull() ?: throw ContractBreach("${path(key)}[$i]") }
+    }, rule)
+    fun objects(key: String, rule: (List<ReplyFields>?) -> Boolean) = field(key, { array ->
+        (array as? JsonArray)?.mapIndexed { i, e -> "${path(key)}[$i]".let { at -> ReplyFields(e as? JsonObject ?: throw ContractBreach(at), at) } }
+    }, rule)
+
+    /** Rejects a field no read asked for. Its name is provider data, so only the object holding it is named. */
+    fun noOtherFields() {
+        if (!read.containsAll(obj.keys)) throw ContractBreach(if (at.isEmpty()) "an unknown top-level field" else "an unknown field in $at")
+    }
+}
+
+/** Checks one testGateways probe result against the contract and returns its gatewayUrl. */
+private fun ReplyFields.checkProbe(): String {
+    val url = string("gatewayUrl") { it != null }!!
+    string("region") { it == null || regionPattern.matches(it) }
+    string("apiId") { it == null || restApiId.matches(it) }
+    val status = ProbeStatus.valueOf(string("status") { s -> ProbeStatus.entries.any { it.name == s } }!!)
+    long("elapsedMs") { it != null && it >= 0 }
+    // RESPONDED and AWS_ERROR carry the reply; NO_RESPONSE carries only the error.
+    val replied = status != ProbeStatus.NO_RESPONSE
+    long("httpStatus") { if (replied) it != null && it in 100..599 else it == null }
+    long("bodyLength") { if (replied) it != null && it in 0..Int.MAX_VALUE else it == null }
+    string("contentType") { if (replied) it == null || it.length <= 128 else it == null }
+    string("bodyPreview") { if (replied) it == null || it.length <= PREVIEW_CHARS else it == null }
+    string("awsError") { if (status == ProbeStatus.AWS_ERROR) it != null && errorCode.matches(it) else it == null }
+    string("targetAwsError") { if (status == ProbeStatus.RESPONDED) it == null || errorCode.matches(it) else it == null }
+    string("error") { if (replied) it == null else it != null && errorCode.matches(it) }
+    noOtherFields()
+    return url
+}
+
+/**
+ * Names the first part of a testGateways reply outside the contract for this request, or returns null when there is none.
+ * domain is null for a test by gatewayUrls, which must then come back in order; headerNames is empty when none were sent.
+ */
+private fun testReplyBreach(reply: JsonObject, domain: String?, method: String, path: String, headerNames: List<String>,
+                            gatewayUrls: List<String>): String? = try {
+    with(ReplyFields(reply, "")) {
+        string("domain") { it == domain }
+        string("method") { it == method }
+        string("path") { it == path }
+        strings("headerNames") { it == headerNames.ifEmpty { null } }
+        val results = objects("results") {
+            it != null && it.size in 1..MAX_TESTED_GATEWAYS && (gatewayUrls.isEmpty() || it.size == gatewayUrls.size)
+        }!!
+        val seen = mutableSetOf<String>()
+        results.forEachIndexed { i, result ->
+            val url = result.checkProbe()
+            if (!seen.add(url) || (gatewayUrls.isNotEmpty() && url != gatewayUrls[i])) result.breach("gatewayUrl")
+        }
+        noOtherFields()
+    }
+    null
+} catch (e: ContractBreach) {
+    e.part
 }
 
 private fun checkedResponse(operation: String, result: Any?): String {
@@ -457,7 +505,7 @@ private fun checkedResponse(operation: String, result: Any?): String {
             "deleteGateways", "deletionProgress" -> check(obj.matchesContract<DeletionResult>()) { invalid }
             "mappingStates" -> check(obj.matchesContract<MappingStates>()) { invalid }
             "setMappingState" -> check(obj.matchesContract<MappingStateResult>()) { invalid }
-            "testGateways" -> check(obj.matchesContract<GatewayTestResult>()) { invalid }
+            // testGateways is checked field by field against the request, in test_aws_gateways.
         }
         return result
     } catch (_: IllegalArgumentException) {
@@ -637,14 +685,12 @@ internal fun Server.registerGatewayTools(mbeans: () -> MBeanServer = ManagementF
         require(timeout in 1..MAX_TEST_TIMEOUT) { TEST_TIMEOUT }
         val lines = headers.orEmpty()
         val names = requireNotNull(headerNames(lines)) { TEST_HEADERS }
-        val request = this
         val response = invoke("testGateways", domain.orEmpty(), urls.toTypedArray(), verb, path, lines.toTypedArray(), timeout)
-        checked<GatewayTestResult>("testGateways", response) {
-            results.isNotEmpty() && results.size <= MAX_TESTED_GATEWAYS && results.all { it.isValid() } &&
-                results.map { it.gatewayUrl }.distinct().size == results.size &&
-                (headerNames ?: emptyList()) == names && headerNames?.isEmpty() != true &&
-                method == verb && path == request.path && domain == request.domain?.takeIf { byDomain } &&
-                (byDomain || results.map { it.gatewayUrl } == urls)
+        val breach = testReplyBreach(Json.parseToJsonElement(response).jsonObject, domain?.takeIf { byDomain }, verb, path, names, urls)
+        check(breach == null) {
+            "AWS IP Rotator returned an invalid response for testGateways: $breach is outside the contract. " +
+                "Check that the AWS IP Rotator and MCP server builds loaded in Burp match."
         }
+        response
     }
 }

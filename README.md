@@ -129,6 +129,8 @@ Supply `domain` or `gatewayUrls`, not both. `testGateways(String, String[], Stri
 
 The two error cases are told apart by API Gateway's `x-amzn-Remapped-*` response headers. API Gateway adds them only to a response it relays from the backend, so an `x-amzn-ErrorType` that arrives with them came from the target, and one without them came from the rotator gateway.
 
+A reply outside this contract is an MCP error that names the part that failed, such as `headerNames` or `results[3].contentType`, and never repeats the reply's content. It usually means the AWS IP Rotator and MCP server builds loaded in Burp do not match: reload both from current builds. The samples in `src/test/resources/contract/testGateways/` are replies that the rotator's `GatewayContractTest` produces, and this server's tests check that it accepts them. When the rotator's test rewrites them, copy them here.
+
 ### Gateway creation
 
 `create_aws_gateways` creates rotator gateways (AWS API Gateway REST APIs) in the AWS account the AWS IP Rotator is connected to, one per region, with no prompt in Burp. It needs **Allow MCP gateway inventory, creation and cleanup** in the Rotator's AWS Configuration tab. Supply one HTTP(S) base `targetUrl` without credentials, query or fragment, and a nonempty `regions` array of up to 16 distinct region names from the Rotator UI. Omit `stageName` to use `v1`; an explicit stage must be 1–128 letters, digits, underscores or hyphens. Set `addToDomainMapping` to `true` to add the new gateways to the target host's domain mapping; that also needs mapping access in the Domain Mappings tab.
