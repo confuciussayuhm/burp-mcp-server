@@ -10,10 +10,14 @@ import io.modelcontextprotocol.kotlin.sdk.types.ServerCapabilities
 import io.modelcontextprotocol.kotlin.sdk.types.TextContent
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import java.io.File
 import javax.management.MBeanServerFactory
 import javax.management.ObjectName
 import javax.management.StandardMBean
@@ -138,6 +142,9 @@ class GatewayToolsTest {
         assertTrue(isError != true, "MCP error: $content")
         return (content.single() as TextContent).text
     }
+
+    private fun invalidTestReply(fault: String) = "Error: AWS IP Rotator returned an invalid response for testGateways: " +
+        "$fault is outside the contract. Check that the AWS IP Rotator and MCP server builds loaded in Burp match."
 
     private fun CallToolResult.errorText(): String {
         assertTrue(isError == true, "Expected an MCP error: $content")
@@ -525,14 +532,56 @@ class GatewayToolsTest {
         assertEquals(testResult, call("test_aws_gateways", args).successText())
         assertEquals(listOf(listOf("testGateways", "", east, west, "GET", "/", "Cookie: a=b; c=d", "X-Trace:  1 ", "10")), calls)
 
-        val invalid = "Error: AWS IP Rotator returned an invalid response for testGateways."
         for (names in listOf("""["Cookie"]""", """["X-Trace","Cookie"]""", """[]""", null)) {
             testResult = """{"method":"GET","path":"/",""" + (names?.let { """"headerNames":$it,""" } ?: "") +
                 """"results":[$responded,$awsError]}"""
-            assertEquals(invalid, call("test_aws_gateways", args).errorText(), names.toString())
+            assertEquals(invalidTestReply("headerNames"), call("test_aws_gateways", args).errorText(), names.toString())
         }
+        testResult = """{"method":"GET","path":"/","headerNames":["Cookie",1],"results":[$responded,$awsError]}"""
+        assertEquals(invalidTestReply("headerNames[1]"), call("test_aws_gateways", args).errorText())
         testResult = """{"method":"GET","path":"/","headerNames":["Cookie"],"results":[$responded,$awsError]}"""
-        assertEquals(invalid, call("test_aws_gateways", """{"gatewayUrls":["$east","$west"]}""").errorText())
+        assertEquals(invalidTestReply("headerNames"), call("test_aws_gateways", """{"gatewayUrls":["$east","$west"]}""").errorText())
+    }
+
+    @Test fun `gateway tests accept the most headers the tool allows, by domain`() {
+        val names = (1..20).map { "X-H$it" }
+        testResult = """{"domain":"d","method":"GET","path":"/","headerNames":${names.joinToString(",", "[", "]") { "\"$it\"" }},""" +
+            """"results":[$responded]}"""
+        val args = """{"domain":"d","headers":${names.joinToString(",", "[", "]") { "\"$it: v\"" }}}"""
+        assertEquals(testResult, call("test_aws_gateways", args).successText())
+        assertEquals(listOf(listOf("testGateways", "d", "GET", "/") + names.map { "$it: v" } + "10"), calls)
+    }
+
+    /**
+     * Each sample holds an AWS IP Rotator testGateways call and the reply its own GatewayContractTest produces for it. The
+     * rotator repo keeps the originals in the same folder; copy them here whenever that test rewrites them.
+     */
+    @Test fun `the replies AWS IP Rotator's contract samples hold come back unchanged`() {
+        val samples = File(javaClass.getResource("/contract/testGateways")!!.toURI()).listFiles()!!.filter { it.extension == "json" }
+        assertEquals(setOf("gatewayUrls-with-headers.json", "domain-with-headers.json"), samples.map { it.name }.toSet())
+        for (file in samples) {
+            val sample = Json.parseToJsonElement(file.readText()).jsonObject
+            val request = sample.getValue("request").jsonObject
+            val domain = request.getValue("domain").jsonPrimitive.content
+            val urls = request.getValue("gatewayUrls").jsonArray
+            val args = buildJsonObject {
+                if (domain.isNotEmpty()) put("domain", domain)
+                if (urls.isNotEmpty()) put("gatewayUrls", urls)
+                for (key in listOf("method", "path", "headers", "timeoutSeconds")) put(key, request.getValue(key))
+            }
+            calls.clear()
+            testResult = sample.getValue("reply").toString()
+            assertEquals(testResult, call("test_aws_gateways", args.toString()).successText(), file.name)
+            val text = { key: String -> request.getValue(key).jsonPrimitive.content }
+            val headers = request.getValue("headers").jsonArray.map { it.jsonPrimitive.content }
+            val sent = listOf("testGateways", domain) + urls.map { it.jsonPrimitive.content } + text("method") + text("path") +
+                headers + text("timeoutSeconds")
+            assertEquals(listOf(sent), calls, file.name)
+
+            // A rotator build that does not echo header names fails on that field alone.
+            testResult = JsonObject(sample.getValue("reply").jsonObject - "headerNames").toString()
+            assertEquals(invalidTestReply("headerNames"), call("test_aws_gateways", args.toString()).errorText(), file.name)
+        }
     }
 
     @Test fun `a target's own API Gateway error is reported apart from the gateway's`() {
@@ -540,13 +589,13 @@ class GatewayToolsTest {
         testResult = """{"method":"GET","path":"/","results":[$relayed,$awsError]}"""
         assertEquals(testResult, call("test_aws_gateways", """{"gatewayUrls":["$east","$west"]}""").successText())
 
-        val invalid = "Error: AWS IP Rotator returned an invalid response for testGateways."
         val both = awsError.replace("\"contentType\"", "\"targetAwsError\":\"ForbiddenException\",\"contentType\"")
         val badCode = relayed.replace("MissingAuthenticationTokenException", "<b>")
         val silentWithCode = silent.replace("\"error\"", "\"targetAwsError\":\"ForbiddenException\",\"error\"")
-        for (result in listOf("[$relayed,$both]", "[$badCode,$awsError]", "[$relayed,$silentWithCode]")) {
+        for ((result, fault) in listOf("[$relayed,$both]" to "results[1].targetAwsError", "[$badCode,$awsError]" to "results[0].targetAwsError",
+            "[$relayed,$silentWithCode]" to "results[1].targetAwsError")) {
             testResult = """{"method":"GET","path":"/","results":$result}"""
-            assertEquals(invalid, call("test_aws_gateways", """{"gatewayUrls":["$east","$west"]}""").errorText(), result)
+            assertEquals(invalidTestReply(fault), call("test_aws_gateways", """{"gatewayUrls":["$east","$west"]}""").errorText(), result)
         }
     }
 
@@ -584,22 +633,39 @@ class GatewayToolsTest {
     }
 
     @Test fun `gateway test results outside the contract are rejected`() {
-        val invalid = "Error: AWS IP Rotator returned an invalid response for testGateways."
         val urls = """{"gatewayUrls":["$east","$west"]}"""
         val bad = listOf(
-            """{"method":"GET","path":"/","results":[$awsError,$responded]}""",
-            """{"method":"HEAD","path":"/","results":[$responded,$awsError]}""",
-            """{"domain":"Example.invalid","method":"GET","path":"/","results":[$responded,$awsError]}""",
-            """{"method":"GET","path":"/","results":[$responded,${awsError.replace("ForbiddenException", "<b>")}]}""",
-            """{"method":"GET","path":"/","results":[$responded,${silent.replace("\"error\"", "\"httpStatus\":200,\"error\"")}]}""",
-            """{"method":"GET","path":"/","results":[$responded,${awsError.replace(",\"awsError\":\"ForbiddenException\"", "")}]}""",
-            """{"method":"GET","path":"/","results":[${responded.replace("<html>Not found", "x".repeat(201))},$awsError]}""",
-            """{"method":"GET","path":"/","results":[$responded,$awsError],"secret":"private"}""",
-            """{"method":"GET","path":"/","results":[$responded,${awsError.replace("403", "\"403\"")}]}"""
+            """{"method":"GET","path":"/","results":[$awsError,$responded]}""" to "results[0].gatewayUrl",
+            """{"method":"GET","path":"/","results":[$responded]}""" to "results",
+            """{"method":"GET","path":"/","results":[$responded,$responded]}""" to "results[1].gatewayUrl",
+            """{"method":"GET","path":"/","results":[]}""" to "results",
+            """{"method":"GET","path":"/","results":{}}""" to "results",
+            """{"method":"GET","path":"/","results":[$responded,"$west"]}""" to "results[1]",
+            """{"method":"GET","path":"/"}""" to "results",
+            """{"method":"HEAD","path":"/","results":[$responded,$awsError]}""" to "method",
+            """{"method":"GET","path":"/a","results":[$responded,$awsError]}""" to "path",
+            """{"domain":"Example.invalid","method":"GET","path":"/","results":[$responded,$awsError]}""" to "domain",
+            """{"method":"GET","path":"/","results":[$responded,${awsError.replace("ForbiddenException", "<b>")}]}""" to "results[1].awsError",
+            """{"method":"GET","path":"/","results":[$responded,${silent.replace("\"error\"", "\"httpStatus\":200,\"error\"")}]}""" to "results[1].httpStatus",
+            """{"method":"GET","path":"/","results":[$responded,${awsError.replace(",\"awsError\":\"ForbiddenException\"", "")}]}""" to "results[1].awsError",
+            """{"method":"GET","path":"/","results":[${responded.replace("<html>Not found", "x".repeat(201))},$awsError]}""" to "results[0].bodyPreview",
+            """{"method":"GET","path":"/","results":[${responded.replace("text/html", "x".repeat(129))},$awsError]}""" to "results[0].contentType",
+            """{"method":"GET","path":"/","results":[$responded,$awsError],"secret":"private"}""" to "an unknown top-level field",
+            """{"method":"GET","path":"/","results":[$responded,${awsError.replace("\"bodyLength\"", "\"secret\":\"private\",\"bodyLength\"")}]}""" to "an unknown field in results[1]",
+            """{"method":"GET","path":"/","results":[$responded,${awsError.replace("403", "\"403\"")}]}""" to "results[1].httpStatus",
+            """{"method":"GET","path":"/","results":[$responded,${awsError.replace("\"elapsedMs\":95", "\"elapsedMs\":-1")}]}""" to "results[1].elapsedMs",
+            """{"method":"GET","path":"/","results":[$responded,${awsError.replace("\"elapsedMs\":95", "\"elapsedMs\":9.5")}]}""" to "results[1].elapsedMs",
+            """{"method":"GET","path":"/","results":[$responded,${awsError.replace("\"elapsedMs\":95", "\"elapsedMs\":1e2")}]}""" to "results[1].elapsedMs",
+            """{"method":"GET","path":"/","results":[$responded,${awsError.replace("\"elapsedMs\":95", "\"elapsedMs\":095")}]}""" to "results[1].elapsedMs",
+            """{"method":"GET","path":"/","results":[$responded,${awsError.replace("403", "4.03E2")}]}""" to "results[1].httpStatus",
+            """{"method":"GET","path":"/","results":[$responded,${awsError.replace("\"region\":\"eu-west-1\"", "\"region\":null")}]}""" to "results[1].region",
+            """{"method":"GET","path":"/","results":[$responded,${awsError.replace("AWS_ERROR", "SKIPPED")}]}""" to "results[1].status"
         )
-        for (result in bad) {
+        for ((result, fault) in bad) {
             testResult = result
-            assertEquals(invalid, call("test_aws_gateways", urls).errorText(), result)
+            val error = call("test_aws_gateways", urls).errorText()
+            assertEquals(invalidTestReply(fault), error, result)
+            assertTrue("private" !in error && "<b>" !in error)
         }
     }
 
