@@ -20,6 +20,7 @@ import burp.mcp.history.McpRequestHistory
 import burp.mcp.history.McpRequestRecord
 import burp.mcp.history.ProxyHandlerCaptureStore
 import burp.mcp.history.identityOf
+import burp.mcp.http.withCrlfHeaderBlock
 import burp.mcp.intercept.InterceptManager
 import burp.mcp.intercept.MessageResolution
 import burp.mcp.intercept.PendingRequest
@@ -47,6 +48,13 @@ private fun maskSecret(s: String): String =
 // Per-body cap for the proxy-history list/regex views. Applied to each body field before
 // serialisation so the emitted JSON is always valid; the single-item and raw tools are uncapped.
 private const val PROXY_LIST_BODY_CAP = 5000
+
+/**
+ * Tool-description sentence for the tools that pass a raw HTTP request or response through [withCrlfHeaderBlock]. A
+ * tool that needs to say more, such as which argument it applies to, says it after this sentence.
+ */
+private const val CRLF_HEADER_BLOCK = "The start line and headers get CRLF line endings and the blank line that " +
+    "ends them, so LF-only text works; the body is passed through unchanged."
 
 /** Follows [CRLF_HEADER_BLOCK] for the tools that open a request in Burp's UI, where the tab may use either version. */
 private const val ON_BOTH_HTTP_VERSIONS = "This works on HTTP/1.1 and on HTTP/2."

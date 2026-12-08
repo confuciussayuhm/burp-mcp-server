@@ -1,9 +1,9 @@
-package burp.mcp.tools
+package burp.mcp.http
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-class RawRequestTest {
+class RawHttpMessageTest {
     @Test fun `an LF-only header block gets CRLF line endings`() {
         assertEquals(
             "GET /a HTTP/1.1\r\nHost: example.com\r\nAccept: */*\r\n\r\n",
