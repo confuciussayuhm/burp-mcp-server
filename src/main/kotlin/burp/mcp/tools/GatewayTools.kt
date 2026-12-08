@@ -252,8 +252,8 @@ private const val TARGET_URL_INPUT = "Supply one HTTP(S) base targetUrl without 
 
 /** Tool-description sentences on which gateways a targetUrl finds, for every gateway tool that takes one. */
 private const val TARGET_URL_NAMING = "targetUrl matches by the rotator's gateway naming: only gateways named " +
-    "aws_ip_rotator_<target host, dots as underscores> (case ignored) whose backend is targetUrl count. A gateway " +
-    "renamed, or made by another tool under another name, is found only by listing without targetUrl."
+    "aws_ip_rotator_<target host, dots as underscores> (case ignored) whose backend is targetUrl without its path count. " +
+    "A gateway renamed, or made by another tool under another name, is found only by listing without targetUrl."
 
 // Provider messages are forwarded only on an exact match: SDK exceptions and responses may contain sensitive data.
 private class Refusals(
@@ -635,11 +635,13 @@ internal fun Server.registerGatewayTools(mbeans: () -> MBeanServer = ManagementF
 
     mcpTool<CreateAwsGateways>(
         "Create rotator gateways (AWS API Gateway REST APIs) for one HTTP(S) base targetUrl in the connected AWS account, " +
-            "one per region, with no Burp prompt. regions: 1–16 distinct names from the Rotator UI; stageName defaults to v1. " +
+            "one per region, with no Burp prompt. A gateway serves a whole host, so a path in targetUrl is dropped: the " +
+            "gateways are for scheme://host[:port], and the reply then has a note saying so. " +
+            "regions: 1–16 distinct names from the Rotator UI; stageName defaults to v1. " +
             "Returns within $MAX_PROGRESS_WAIT seconds. state COMPLETE means every region finished; state RUNNING means creation " +
             "continues in Burp: completed/total and each region's status (QUEUED, CHECKING, CREATING) show progress, and " +
             "get_aws_gateway_creation_progress returns the rest. Do not call this again to wait: only one creation runs at a time. " +
-            "Each region is checked first: one that already has a gateway for targetUrl is returned as EXISTS with their apiIds, " +
+            "Each region is checked first: one that already has a gateway for that host is returned as EXISTS with their apiIds, " +
             "and nothing is created there. $TARGET_URL_NAMING UNVERIFIED means the check was incomplete and nothing was " +
             "created there. FAILED can carry an apiId whose stage did not deploy; " +
             "delete it with delete_aws_gateways. addToDomainMapping=true (default false) adds to the target host's domain " +
