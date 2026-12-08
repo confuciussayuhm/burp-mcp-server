@@ -967,7 +967,9 @@ fun Server.registerTools(
     mcpTool<IntruderBatch>(
         "Runs an Intruder-style batch: takes a base request (baseId from proxy history, or baseContent + " +
         "targetHostname/targetPort/usesHttps), substitutes the literal marker with each payload, sends them " +
-        "(optionally throttled with throttleMs), and returns per-payload status/length/timing. Unlike " +
+        "(optionally throttled with throttleMs), and returns per-payload status/length/timing. A baseContent's " +
+        "request line and headers get CRLF line endings and the blank line that ends them; its body is passed " +
+        "through unchanged apart from the marker substitution. Unlike " +
         "send_to_intruder (UI only), this executes and returns results. Set httpMode to pin the HTTP version. " +
         "Every payload's full request/response is recorded in the MCP request log (project file + Request Log " +
         "tab + get_mcp_request_history), so the batch is reviewable after the fact. Set saveToProject=true to " +
@@ -986,7 +988,7 @@ fun Server.registerTools(
             baseContent != null && targetHostname != null && targetPort != null && usesHttps != null ->
                 HttpRequest.httpRequest(
                     HttpService.httpService(targetHostname, targetPort, usesHttps),
-                    baseContent.replace("\r", "").replace("\n", "\r\n")
+                    withCrlfHeaderBlock(baseContent)
                 )
             else -> return@mcpTool "Error: provide baseId, or baseContent + targetHostname + targetPort + usesHttps."
         }
