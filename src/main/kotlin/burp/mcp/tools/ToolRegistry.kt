@@ -201,10 +201,9 @@ fun Server.registerTools(
     registerGatewayTools()
 
     // 1. send_http1_request
-    mcpTool<SendHttp1Request>("Issues an HTTP/1.1 request and returns the response.") {
+    mcpTool<SendHttp1Request>("Issues an HTTP/1.1 request and returns the response. $CRLF_HEADER_BLOCK") {
         api.logging().logToOutput("MCP HTTP/1.1 request: $targetHostname:$targetPort")
-        val fixedContent = content.replace("\r", "").replace("\n", "\r\n")
-        val request = HttpRequest.httpRequest(toMontoyaService(), fixedContent)
+        val request = HttpRequest.httpRequest(toMontoyaService(), withCrlfHeaderBlock(content))
         val response = api.http().sendRequest(request)
         requestHistory.record(response?.request() ?: request, response?.response(), "HTTP/1.1")
         response?.toString() ?: "<no response>"
