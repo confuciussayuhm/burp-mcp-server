@@ -625,10 +625,10 @@ internal fun Server.registerGatewayTools(mbeans: () -> MBeanServer = ManagementF
             "and nothing is created there. $TARGET_URL_NAMING UNVERIFIED means the check was incomplete and nothing was " +
             "created there. FAILED can carry an apiId whose stage did not deploy; " +
             "delete it with delete_aws_gateways. addToDomainMapping=true (default false) adds to the target host's domain " +
-            "mapping, once every region has finished (a new mapping starts enabled): every gateway the run created, and for an " +
+            "mapping, once every region has finished (a new mapping starts enabled): every gateway the run created (but see below), and for an " +
             "EXISTS region its oldest gateway with a deployed stage, or none if no stage is deployed or the stages can't be " +
-            "read. FAILED and UNVERIFIED regions add none. A region the mapping already holds a gateway from gets none found " +
-            "in AWS, only one the run created; the rotator does not check that the mapped gateway still exists in AWS. A " +
+            "read. FAILED and UNVERIFIED regions add none. A region the mapping already holds a gateway from gains nothing, " +
+            "whether the run created a gateway there or found one; the rotator does not check that the mapped gateway still exists in AWS. A " +
             "gateway already in the mapping is not added twice, so mapping.added counts only new ones. Needs mapping access " +
             "in the Domain Mappings tab. Never changes the master switch. Requires MCP administration in AWS Configuration."
     ) {

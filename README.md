@@ -164,10 +164,10 @@ While `state` is `RUNNING`, call `get_aws_gateway_creation_progress` until it re
 
 With `addToDomainMapping`, once every region has finished, the target host's mapping gets:
 
-- every gateway the run created;
+- every gateway the run created, except in a region the mapping already holds a gateway from;
 - for an `EXISTS` region, its oldest gateway that has a deployed stage (the lowest `apiId` among equally old ones), through that stage's URL. If none of its gateways has a deployed stage, or their stages can't be read, the region adds nothing.
 
-A `FAILED` or `UNVERIFIED` region adds nothing. A region the mapping already holds a gateway from gets nothing found in AWS: the mapping keeps the gateway it has there. A gateway the run created is still added in such a region. The Rotator does not check that a gateway already in the mapping still exists in AWS, so one deleted since still counts for its region. A gateway already in the mapping is not added twice, so running the same call again adds 0.
+A `FAILED` or `UNVERIFIED` region adds nothing. A region the mapping already holds a gateway from gains nothing, whether the run created a gateway there or found one: the mapping keeps the gateway it has there. The Rotator does not check that a gateway already in the mapping still exists in AWS, so one deleted since still counts for its region. A gateway already in the mapping is not added twice, so running the same call again adds 0.
 
 A `mapping` object then appears in the `COMPLETE` result. It reports the `domain`, how many gateways were `added` (new ones only), the new `gatewayCount` (what the mapping holds), and the mapping's `enabled` and `effective` states. A new mapping starts enabled. The tool never changes the master switch. Only one creation runs at a time; a second call before the first completes returns an MCP error (`isError: true`) that points to the progress tool. A missing opt-in and an incompatible or missing Rotator are MCP errors too.
 
