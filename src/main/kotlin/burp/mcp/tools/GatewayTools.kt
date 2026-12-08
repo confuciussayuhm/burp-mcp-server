@@ -222,8 +222,12 @@ private const val MAX_DELETIONS = 500
 
 private fun isHttpBaseUrl(value: String): Boolean = try {
     val uri = URI(value)
-    (uri.scheme.equals("http", true) || uri.scheme.equals("https", true)) && uri.host != null &&
-        uri.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null
+    val authority = uri.rawAuthority
+    // java.net.URI reads a host only in RFC 2396's grammar, which has no underscore, while DNS names and the rotator
+    // allow one. Read the authority again with each underscore standing in for a letter, as the rotator does.
+    val readable = if (uri.host == null && authority != null && '_' in authority) URI("//" + authority.replace('_', 'x')) else uri
+    (uri.scheme.equals("http", true) || uri.scheme.equals("https", true)) && readable.host != null &&
+        readable.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null
 } catch (_: URISyntaxException) {
     false
 }

@@ -395,6 +395,14 @@ class GatewayToolsTest {
         assertTrue(calls.isEmpty())
     }
 
+    @Test fun `a target host with an underscore reaches the rotator`() {
+        val target = "https://my_host.example.com/base"
+        creationResult = """{"targetUrl":"$target","stageName":"v1","state":"COMPLETE","completed":1,"total":1,"elapsedSeconds":2,"results":[$created]}"""
+        assertEquals(creationResult, call("create_aws_gateways", """{"targetUrl":"$target","regions":["us-east-1"]}""").successText())
+        assertEquals(listing, call("list_rotator_gateways", """{"targetUrl":"$target"}""").successText())
+        assertEquals(listOf(listOf("createGateways", target, "v1", "us-east-1", "false"), listOf("rotatorGateways", target)), calls)
+    }
+
     @Test fun `malformed or mismatched creation results are rejected without leaking details`() {
         fun error() = call("create_aws_gateways", creationArgs).errorText()
         val done = """$head,"state":"COMPLETE","completed":2,"total":2,"elapsedSeconds":1"""
