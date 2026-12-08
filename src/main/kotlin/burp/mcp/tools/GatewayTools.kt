@@ -619,12 +619,15 @@ internal fun Server.registerGatewayTools(mbeans: () -> MBeanServer = ManagementF
             "Returns within $MAX_PROGRESS_WAIT seconds. state COMPLETE means every region finished; state RUNNING means creation " +
             "continues in Burp: completed/total and each region's status (QUEUED, CHECKING, CREATING) show progress, and " +
             "get_aws_gateway_creation_progress returns the rest. Do not call this again to wait: only one creation runs at a time. " +
-            "Each region is checked first: an existing matching rotator gateway is returned as EXISTS with its apiIds instead of " +
-            "creating a duplicate; UNVERIFIED means the check was incomplete and nothing was created there. FAILED can carry an " +
-            "apiId whose stage did not deploy; delete it with delete_aws_gateways. addToDomainMapping=true (default false) " +
-            "adds the CREATED gateways to the target host's domain mapping when every region has finished (a new mapping starts " +
-            "enabled) and needs mapping access in the Domain Mappings tab. Never changes the master switch. Requires MCP " +
-            "administration in AWS Configuration."
+            "Each region is checked first, by the rotator's gateway naming as list_rotator_gateways targetUrl does: an existing " +
+            "rotator gateway for targetUrl is returned as EXISTS with its apiIds instead of creating a duplicate; UNVERIFIED " +
+            "means the check was incomplete and nothing was created there. FAILED can carry an apiId whose stage did not deploy; " +
+            "delete it with delete_aws_gateways. addToDomainMapping=true (default false) adds one gateway per requested region " +
+            "to the target host's domain mapping when every region has finished (a new mapping starts enabled): each CREATED " +
+            "gateway, and for an EXISTS region its oldest gateway with a deployed stage (lowest apiId when equally old). An " +
+            "EXISTS region with no deployed gateway, or one the mapping already holds a gateway from, adds nothing. A gateway " +
+            "already in the mapping is not added twice, so mapping.added counts only new ones. Needs mapping access in the " +
+            "Domain Mappings tab. Never changes the master switch. Requires MCP administration in AWS Configuration."
     ) {
         require(isHttpBaseUrl(targetUrl)) { "Supply one HTTP(S) base targetUrl without credentials, query or fragment." }
         require(stageName != null && stagePattern.matches(stageName)) { "Supply a stageName of 1–128 letters, digits, underscores or hyphens." }
