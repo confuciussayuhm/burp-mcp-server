@@ -52,7 +52,7 @@ tasks {
         useJUnitPlatform()
         testLogging { events("skipped") }
 
-        // RotatorContractSamplesTest compares the testGateways samples with those of the first AWS IP Rotator clone in
+        // RotatorContractSamplesTest compares the contract samples with those of the first AWS IP Rotator clone in
         // rotatorClones that is a folder: the one -ProtatorClone=<path> names, or else the sibling clone ../aws-ip-rotator,
         // or else, in a git worktree, the sibling of its main clone. Without git only ../aws-ip-rotator is tried.
         val namedClone = providers.gradleProperty("rotatorClone").orNull
@@ -63,7 +63,7 @@ tasks {
         systemProperty("rotatorCloneNamed", namedClone != null)
         // Those samples are a test input, so a change in the rotator's copies reruns the tests instead of reusing a result.
         // Their path is ContractSamples.PATH, which this script cannot read.
-        val rotatorSamples = rotatorClones.map { it.resolve("src/test/resources/contract/testGateways") }
+        val rotatorSamples = rotatorClones.map { it.resolve("src/test/resources/contract") }
         inputs.files(rotatorSamples)
             .withPropertyName("rotatorContractSamples")
             .withPathSensitivity(PathSensitivity.RELATIVE)
