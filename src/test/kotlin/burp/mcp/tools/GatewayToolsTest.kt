@@ -18,7 +18,6 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
-import java.io.File
 import javax.management.MBeanServerFactory
 import javax.management.ObjectName
 import javax.management.StandardMBean
@@ -624,16 +623,20 @@ class GatewayToolsTest {
     }
 
     /**
-     * Each sample holds an AWS IP Rotator testGateways call and the reply its own GatewayContractTest produces for it. The
-     * rotator repo keeps the originals in the same folder; copy them here whenever that test rewrites them.
-     * RotatorContractSamplesTest fails while the two sets differ.
+     * Each sample holds an AWS IP Rotator call and the reply its own GatewayContractTest produces for it, in one folder for
+     * each operation. The rotator repo keeps the originals in the same folders; copy them here whenever that test rewrites
+     * them. RotatorContractSamplesTest fails while the two sets differ, and this test fails when the rotator samples an
+     * operation that no test here returns the replies of.
      */
-    @Test fun `the replies AWS IP Rotator's contract samples hold come back unchanged`() {
-        val samples = File(javaClass.getResource("/${ContractSamples.RESOURCE}")!!.toURI()).listFiles()!!.filter { it.extension == "json" }
+    @Test fun `every operation the AWS IP Rotator's contract samples cover is checked here`() {
+        assertEquals(setOf("testGateways", "createGateways"), ContractSamples.operations())
+    }
+
+    @Test fun `the testGateways replies AWS IP Rotator's contract samples hold come back unchanged`() {
+        val samples = ContractSamples.of("testGateways")
         assertEquals(setOf("gatewayUrls-with-headers.json", "domain-with-headers.json"), samples.map { it.name }.toSet())
-        for (file in samples) {
-            val sample = Json.parseToJsonElement(file.readText()).jsonObject
-            val request = sample.getValue("request").jsonObject
+        for (sample in samples) {
+            val request = sample.request
             val domain = request.getValue("domain").jsonPrimitive.content
             val urls = request.getValue("gatewayUrls").jsonArray
             val args = buildJsonObject {
@@ -642,17 +645,37 @@ class GatewayToolsTest {
                 for (key in listOf("method", "path", "headers", "timeoutSeconds")) put(key, request.getValue(key))
             }
             calls.clear()
-            testResult = sample.getValue("reply").toString()
-            assertEquals(testResult, call("test_aws_gateways", args.toString()).successText(), file.name)
+            testResult = sample.reply.toString()
+            assertEquals(testResult, call("test_aws_gateways", args.toString()).successText(), sample.name)
             val text = { key: String -> request.getValue(key).jsonPrimitive.content }
             val headers = request.getValue("headers").jsonArray.map { it.jsonPrimitive.content }
             val sent = listOf("testGateways", domain) + urls.map { it.jsonPrimitive.content } + text("method") + text("path") +
                 headers + text("timeoutSeconds")
-            assertEquals(listOf(sent), calls, file.name)
+            assertEquals(listOf(sent), calls, sample.name)
 
             // A rotator build that does not echo header names fails on that field alone.
-            testResult = JsonObject(sample.getValue("reply").jsonObject - "headerNames").toString()
-            assertEquals(invalidTestReply("headerNames"), call("test_aws_gateways", args.toString()).errorText(), file.name)
+            testResult = JsonObject(sample.reply - "headerNames").toString()
+            assertEquals(invalidTestReply("headerNames"), call("test_aws_gateways", args.toString()).errorText(), sample.name)
+        }
+    }
+
+    /** Both creation tools return the rotator's creation reply, so each must return every sampled one unchanged. */
+    @Test fun `the createGateways replies AWS IP Rotator's contract samples hold come back unchanged from both creation tools`() {
+        val samples = ContractSamples.of("createGateways")
+        assertEquals(setOf("targetUrl-without-path.json", "targetUrl-with-path.json"), samples.map { it.name }.toSet())
+        assertEquals(listOf("targetUrl-with-path.json"), samples.filter { "note" in it.reply }.map { it.name })
+        for (sample in samples) {
+            // The sample's call is written with create_aws_gateways' argument names, so it is that tool's arguments.
+            val request = sample.request
+            calls.clear()
+            creationResult = sample.reply.toString()
+            assertEquals(creationResult, call("create_aws_gateways", request.toString()).successText(), sample.name)
+            progressResult = creationResult
+            assertEquals(progressResult, call("get_aws_gateway_creation_progress").successText(), sample.name)
+            val text = { key: String -> request.getValue(key).jsonPrimitive.content }
+            val sent = listOf("createGateways", text("targetUrl"), text("stageName")) +
+                request.getValue("regions").jsonArray.map { it.jsonPrimitive.content } + text("addToDomainMapping")
+            assertEquals(listOf(sent, listOf("creationProgress", "20")), calls, sample.name)
         }
     }
 

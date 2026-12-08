@@ -10,24 +10,24 @@ import kotlin.test.fail
 
 class RotatorContractSamplesTest {
     /**
-     * Compares this repo's samples with those in the first AWS IP Rotator clone that is a folder, of those Gradle passes in
-     * the rotatorClones system property (see build.gradle.kts). Without one the check is skipped, unless the clone was
-     * named with `-ProtatorClone=<path>`: then it fails.
+     * Compares this repo's samples of every operation with those in the first AWS IP Rotator clone that is a folder, of
+     * those Gradle passes in the rotatorClones system property (see build.gradle.kts). Without one the check is skipped,
+     * unless the clone was named with `-ProtatorClone=<path>`: then it fails.
      */
-    @Test fun `this repo's testGateways samples match the AWS IP Rotator's`() {
+    @Test fun `this repo's contract samples match the AWS IP Rotator's`() {
         val candidates = System.getProperty("rotatorClones").orEmpty().split(File.pathSeparator).filter { it.isNotEmpty() }
             .map { File(it).absoluteFile.normalize() }
-        assumeTrue(candidates.isNotEmpty(), "No rotatorClones system property, so the testGateways samples were not " +
+        assumeTrue(candidates.isNotEmpty(), "No rotatorClones system property, so the contract samples were not " +
             "compared with the AWS IP Rotator's. Run the tests with Gradle.")
         val clone = candidates.firstOrNull { it.isDirectory } ?: run {
             if (System.getProperty("rotatorCloneNamed").toBoolean()) fail("-ProtatorClone names ${candidates[0]}, which is not a folder.")
-            abort("No AWS IP Rotator clone at ${candidates.joinToString(" or ")}, so its testGateways samples were not " +
+            abort("No AWS IP Rotator clone at ${candidates.joinToString(" or ")}, so its contract samples were not " +
                 "compared with this repo's. Clone it there or pass -ProtatorClone=<path>.")
         }
         val rotatorSamples = clone.resolve(ContractSamples.PATH)
         val outOfStep = ContractSamples.outOfStep(File(ContractSamples.PATH), rotatorSamples)
         if (outOfStep.isNotEmpty()) fail(
-            "This repo's testGateways contract samples are out of step with the AWS IP Rotator's in $rotatorSamples:\n" +
+            "This repo's contract samples are out of step with the AWS IP Rotator's in $rotatorSamples:\n" +
                 outOfStep.joinToString("") { "  $it\n" } +
                 "Make ${ContractSamples.PATH}/ here match the rotator's: copy its samples here and delete any it no longer has."
         )
@@ -42,18 +42,20 @@ class RotatorContractSamplesTest {
         }
     }
 
-    @Test fun `a sample that differs from the rotator's copy is named`() = withSampleFolders { ours, rotators ->
-        ours.resolve("domain.json").writeText("{\"status\":200}\n")
-        rotators.resolve("domain.json").writeText("{\"status\":502}\n")
-        ours.resolve("urls.json").writeText("{}\n")
-        rotators.resolve("urls.json").writeText("{}\n")
-        assertEquals(listOf("domain.json: differs"), ContractSamples.outOfStep(ours, rotators))
+    private fun File.put(sample: String, text: String) = resolve(sample).apply { parentFile.mkdirs() }.writeText(text)
+
+    @Test fun `a sample that differs from the rotator's copy is named with its operation`() = withSampleFolders { ours, rotators ->
+        ours.put("createGateways/targetUrl.json", "{\"state\":\"COMPLETE\"}\n")
+        rotators.put("createGateways/targetUrl.json", "{\"state\":\"RUNNING\"}\n")
+        ours.put("testGateways/domain.json", "{}\n")
+        rotators.put("testGateways/domain.json", "{}\n")
+        assertEquals(listOf("createGateways/targetUrl.json: differs"), ContractSamples.outOfStep(ours, rotators))
     }
 
-    @Test fun `a sample only one side has is named with the side that has it`() = withSampleFolders { ours, rotators ->
-        ours.resolve("retired.json").writeText("{}\n")
-        rotators.resolve("added.json").writeText("{}\n")
-        assertEquals(listOf("added.json: only in the AWS IP Rotator", "retired.json: only in this repo"),
+    @Test fun `a sample only one side has is named with its operation and the side that has it`() = withSampleFolders { ours, rotators ->
+        ours.put("testGateways/retired.json", "{}\n")
+        rotators.put("createGateways/added.json", "{}\n")
+        assertEquals(listOf("createGateways/added.json: only in the AWS IP Rotator", "testGateways/retired.json: only in this repo"),
             ContractSamples.outOfStep(ours, rotators))
     }
 
