@@ -129,7 +129,11 @@ Supply `domain` or `gatewayUrls`, not both. `testGateways(String, String[], Stri
 
 The two error cases are told apart by API Gateway's `x-amzn-Remapped-*` response headers. API Gateway adds them only to a response it relays from the backend, so an `x-amzn-ErrorType` that arrives with them came from the target, and one without them came from the rotator gateway.
 
-A reply outside this contract is an MCP error that names the part that failed, such as `headerNames` or `results[3].contentType`, and never repeats the reply's content. It usually means the AWS IP Rotator and MCP server builds loaded in Burp do not match: reload both from current builds. The samples in `src/test/resources/contract/testGateways/` are replies that the rotator's `GatewayContractTest` produces, and this server's tests check that it accepts them. When the rotator's test rewrites them, copy them here.
+A reply outside this contract is an MCP error that names the part that failed, such as `headerNames` or `results[3].contentType`, and never repeats the reply's content. It usually means the AWS IP Rotator and MCP server builds loaded in Burp do not match: reload both from current builds.
+
+The samples in `src/test/resources/contract/testGateways/` are replies that the rotator's `GatewayContractTest` produces, and this server's tests check that it accepts them. The rotator keeps the originals at the same path in its own repo. After a deliberate change to the reply, its test rewrites them there when run with `-DupdateContract=true`; copy them here, and delete any sample the rotator no longer has.
+
+`./gradlew test` checks that the two sets are still in step. `RotatorContractSamplesTest` compares this repo's samples with those in an AWS IP Rotator clone, ignoring line endings, and fails, naming each sample that differs or that only one side has. It looks for the clone beside this one, at `../aws-ip-rotator`; pass `-ProtatorClone=<path>` (or set `ORG_GRADLE_PROJECT_rotatorClone`) to use another. With no clone beside this one, the check is skipped: Gradle lists it as `SKIPPED`, and the test report says where it looked. A clone named with `-ProtatorClone` that is not there fails the check. A change to the rotator's samples alone is enough to make Gradle run the tests again.
 
 ### Gateway creation
 
