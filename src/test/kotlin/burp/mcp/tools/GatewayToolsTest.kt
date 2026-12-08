@@ -637,7 +637,7 @@ class GatewayToolsTest {
         assertEquals(setOf("gatewayUrls-with-headers.json", "domain-with-headers.json"), samples.map { it.name }.toSet())
         for (sample in samples) {
             val request = sample.request
-            val domain = request.getValue("domain").jsonPrimitive.content
+            val domain = sample.requestText("domain")
             val urls = request.getValue("gatewayUrls").jsonArray
             val args = buildJsonObject {
                 if (domain.isNotEmpty()) put("domain", domain)
@@ -647,10 +647,9 @@ class GatewayToolsTest {
             calls.clear()
             testResult = sample.reply.toString()
             assertEquals(testResult, call("test_aws_gateways", args.toString()).successText(), sample.name)
-            val text = { key: String -> request.getValue(key).jsonPrimitive.content }
             val headers = request.getValue("headers").jsonArray.map { it.jsonPrimitive.content }
-            val sent = listOf("testGateways", domain) + urls.map { it.jsonPrimitive.content } + text("method") + text("path") +
-                headers + text("timeoutSeconds")
+            val sent = listOf("testGateways", domain) + urls.map { it.jsonPrimitive.content } + sample.requestText("method") +
+                sample.requestText("path") + headers + sample.requestText("timeoutSeconds")
             assertEquals(listOf(sent), calls, sample.name)
 
             // A rotator build that does not echo header names fails on that field alone.
@@ -672,9 +671,8 @@ class GatewayToolsTest {
             assertEquals(creationResult, call("create_aws_gateways", request.toString()).successText(), sample.name)
             progressResult = creationResult
             assertEquals(progressResult, call("get_aws_gateway_creation_progress").successText(), sample.name)
-            val text = { key: String -> request.getValue(key).jsonPrimitive.content }
-            val sent = listOf("createGateways", text("targetUrl"), text("stageName")) +
-                request.getValue("regions").jsonArray.map { it.jsonPrimitive.content } + text("addToDomainMapping")
+            val sent = listOf("createGateways", sample.requestText("targetUrl"), sample.requestText("stageName")) +
+                request.getValue("regions").jsonArray.map { it.jsonPrimitive.content } + sample.requestText("addToDomainMapping")
             assertEquals(listOf(sent, listOf("creationProgress", "20")), calls, sample.name)
         }
     }
