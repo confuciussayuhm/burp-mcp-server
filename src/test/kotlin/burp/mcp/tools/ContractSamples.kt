@@ -37,8 +37,8 @@ object ContractSamples {
     }
 
     private fun folder(operation: String? = null): File {
-        val resource = listOfNotNull(RESOURCE, operation).joinToString("/")
-        val url = requireNotNull(ContractSamples::class.java.getResource("/$resource")) { "src/test/resources/$resource is missing." }
+        val subfolder = operation?.let { "/$it" }.orEmpty()
+        val url = requireNotNull(ContractSamples::class.java.getResource("/$RESOURCE$subfolder")) { "$PATH$subfolder is missing." }
         return File(url.toURI())
     }
 
