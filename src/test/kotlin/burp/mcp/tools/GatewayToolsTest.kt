@@ -428,6 +428,24 @@ class GatewayToolsTest {
         }
     }
 
+    /** The targets come from the AWS IP Rotator's TargetTest, which pins how its Target.parse reads one. */
+    @Test fun `every gateway tool accepts exactly the targetUrl values the rotator reads as a target`() {
+        val prefix = "https://x.example/"
+        for (target in listOf("https://my_host.example.com/base", "HTTPS://My_Host.example.com:8443/base/", "http://_dmarc.example.com",
+            "https://target.example/base", "http://a.b.example:8080", "HTTPS://Target.Example:443/x/", "https://[::1]:8443/x",
+            "http://10.0.0.1/a%20b/", prefix + "a".repeat(2048 - prefix.length) + "/")) {  // one terminal slash is dropped first
+            assertEquals(mapOf("create_aws_gateways" to "REACHED", "list_rotator_gateways" to "REACHED", "list_aws_gateways" to "REACHED"),
+                targetUrlOutcomes(target), target)
+        }
+        val refused = "Error: Supply one HTTP(S) base targetUrl without credentials, query or fragment."
+        for (target in listOf("https:///base", "https://x.example:0", "https://x.example:65536", "https://my_host.example.com:65536",
+            "https://x.example:/", "https://my_host.example.com:", "https://my_host.example.com:port", "https://my host.example.com",
+            "https://my_host..example.com", "https://x.example/ü", "https://bücher.example", prefix + "a".repeat(2048 - prefix.length + 1))) {
+            assertEquals(mapOf("create_aws_gateways" to refused, "list_rotator_gateways" to refused, "list_aws_gateways" to refused),
+                targetUrlOutcomes(target), target)
+        }
+    }
+
     @Test fun `malformed or mismatched creation results are rejected without leaking details`() {
         fun error() = call("create_aws_gateways", creationArgs).errorText()
         val done = """$head,"state":"COMPLETE","completed":2,"total":2,"elapsedSeconds":1"""
