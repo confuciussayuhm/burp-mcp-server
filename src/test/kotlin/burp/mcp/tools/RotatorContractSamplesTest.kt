@@ -42,19 +42,19 @@ class RotatorContractSamplesTest {
         }
     }
 
-    private fun File.put(sample: String, text: String) = resolve(sample).apply { parentFile.mkdirs() }.writeText(text)
+    private fun File.writeSample(sample: String, text: String) = resolve(sample).apply { parentFile.mkdirs() }.writeText(text)
 
     @Test fun `a sample that differs from the rotator's copy is named with its operation`() = withSampleFolders { ours, rotators ->
-        ours.put("createGateways/targetUrl.json", "{\"state\":\"COMPLETE\"}\n")
-        rotators.put("createGateways/targetUrl.json", "{\"state\":\"RUNNING\"}\n")
-        ours.put("testGateways/domain.json", "{}\n")
-        rotators.put("testGateways/domain.json", "{}\n")
+        ours.writeSample("createGateways/targetUrl.json", "{\"state\":\"COMPLETE\"}\n")
+        rotators.writeSample("createGateways/targetUrl.json", "{\"state\":\"RUNNING\"}\n")
+        ours.writeSample("testGateways/domain.json", "{}\n")
+        rotators.writeSample("testGateways/domain.json", "{}\n")
         assertEquals(listOf("createGateways/targetUrl.json: differs"), ContractSamples.outOfStep(ours, rotators))
     }
 
     @Test fun `a sample only one side has is named with its operation and the side that has it`() = withSampleFolders { ours, rotators ->
-        ours.put("testGateways/retired.json", "{}\n")
-        rotators.put("createGateways/added.json", "{}\n")
+        ours.writeSample("testGateways/retired.json", "{}\n")
+        rotators.writeSample("createGateways/added.json", "{}\n")
         assertEquals(listOf("createGateways/added.json: only in the AWS IP Rotator", "testGateways/retired.json: only in this repo"),
             ContractSamples.outOfStep(ours, rotators))
     }
