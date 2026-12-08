@@ -25,6 +25,8 @@ import io.modelcontextprotocol.kotlin.sdk.types.TextContent
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.lang.reflect.InvocationHandler
@@ -117,5 +119,19 @@ class RawMessageToolsTest {
         }
 
         assertSent("POST /upload HTTP/1.1\r\nHost: a.example\r\nContent-Type: application/json\r\nContent-Length: 22\r\n\r\n{\n  \"a\": 1,\n  \"b\": 2\n}")
+    }
+
+    @Test fun `intruder_batch keeps the LFs in a baseContent body, apart from the marker substitution`() {
+        text("intruder_batch") {
+            put("baseContent", "POST /notes HTTP/1.1\nHost: a.example\nContent-Type: text/plain\n\nfirst line\nFUZZ\nlast line\n")
+            put("targetHostname", "a.example"); put("targetPort", 443); put("usesHttps", true)
+            put("marker", "FUZZ")
+            put("payloads", buildJsonArray { add("one"); add("two\nthree") })
+        }
+
+        assertSent(
+            "POST /notes HTTP/1.1\r\nHost: a.example\r\nContent-Type: text/plain\r\n\r\nfirst line\none\nlast line\n",
+            "POST /notes HTTP/1.1\r\nHost: a.example\r\nContent-Type: text/plain\r\n\r\nfirst line\ntwo\nthree\nlast line\n",
+        )
     }
 }
