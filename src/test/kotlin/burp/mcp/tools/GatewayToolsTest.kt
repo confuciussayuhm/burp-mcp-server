@@ -452,7 +452,7 @@ class GatewayToolsTest {
     }
 
     @Test fun `a creation reply's note on a dropped path reaches the client unchanged, and a reply without one does too`() {
-        val note = "Dropped the path /base from targetUrl: a gateway serves a whole host, so these gateways are for https://example.invalid."
+        val note = "Dropped the path /base of https://example.invalid: a domain mapping sends every path of its host through each of its gateways, so a gateway serves a whole host. These gateways are for https://example.invalid."
         val done = """"state":"COMPLETE","completed":2,"total":2,"elapsedSeconds":14,"results":[$created,$exists]"""
         creationResult = """{$head,"note":"$note",$done}"""
         assertEquals(creationResult, call("create_aws_gateways", creationArgs).successText())

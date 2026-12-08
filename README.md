@@ -101,7 +101,7 @@ Load a compatible AWS IP Rotator in the **same Burp instance** and enable mappin
 
 | Tool | Required arguments | JMX operation and JSON result |
 |------|--------------------|-------------------------------|
-| `list_domain_mappings` | None | `mappingStates()` returns `masterEnabled` and a `mappings` array. Each row has `domain`, its configured `enabled` flag, its `effective` flag and integer `gatewayCount`. A mapping can be enabled but not effective when the master switch is off. |
+| `list_domain_mappings` | None | `mappingStates()` returns `masterEnabled` and a `mappings` array. Each row has `domain`, its configured `enabled` flag, its `effective` flag and integer `gatewayCount`. A mapping can be enabled but not effective when the master switch is off, or when it has no gateways; the rotator then answers requests to an enabled mapping with no gateways with a 502 instead of sending them to the target directly. |
 | `set_domain_mapping_state` | `domain` (exact string from the list), `enabled` (JSON `true` or `false`) | `setMappingState(String, boolean)` returns `domain`, the resulting configured `enabled` value, its `effective` value and `status`: `APPLIED` or `UNCHANGED`. |
 
 For example, `{"domain":"example.invalid","enabled":false}` pauses one existing mapping. The change applies immediately, is saved with the Burp project and shows in the Domain Mappings table; other mappings are untouched. `UNCHANGED` means the mapping was already in the requested state. Neither tool can switch on mapping access, set the master switch or change a batch of mappings. Provider refusals, such as an unknown domain, are MCP errors (`isError: true`).
@@ -153,7 +153,7 @@ Creating gateways in many regions can take longer than an MCP client waits for o
 - `completed` and `total`: regions finished out of regions requested
 - `elapsedSeconds`: time since the run started
 - `results`: one entry per requested region, in request order
-- `note`: only when `targetUrl` has a path; it names the path dropped and the target the gateways are for, such as `Dropped the path /base from targetUrl: a gateway serves a whole host, so these gateways are for https://example.invalid.`
+- `note`: only when `targetUrl` has a path; it names the path dropped and the target the gateways are for, such as `Dropped the path /base of https://example.invalid: a domain mapping sends every path of its host through each of its gateways, so a gateway serves a whole host. These gateways are for https://example.invalid.`
 
 While `state` is `RUNNING`, call `get_aws_gateway_creation_progress` until it reports `COMPLETE`. Its optional `waitSeconds` (0–25, default 20) is how long it waits for the run to finish before it returns the latest snapshot, in the same shape. It reports the latest run since MCP administration was enabled, and does not contact AWS itself.
 
