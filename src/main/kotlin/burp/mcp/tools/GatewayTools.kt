@@ -136,10 +136,13 @@ private data class CreationMapping(
     val error: String? = null
 )
 
+// targetUrl echoes the request; note, present only when targetUrl has a path, says the path was dropped and names the
+// target the gateways are for.
 @Serializable
 private data class CreationResult(
     val targetUrl: String,
     val stageName: String,
+    val note: String? = null,
     val state: JobState,
     val completed: Int,
     val total: Int,

@@ -446,6 +446,21 @@ class GatewayToolsTest {
         }
     }
 
+    @Test fun `a creation reply's note on a dropped path reaches the client unchanged, and a reply without one does too`() {
+        val note = "Dropped the path /base from targetUrl: a gateway serves a whole host, so these gateways are for https://example.invalid."
+        val done = """"state":"COMPLETE","completed":2,"total":2,"elapsedSeconds":14,"results":[$created,$exists]"""
+        creationResult = """{$head,"note":"$note",$done}"""
+        assertEquals(creationResult, call("create_aws_gateways", creationArgs).successText())
+        progressResult = """{$head,"note":"$note","state":"RUNNING","completed":1,"total":2,"elapsedSeconds":5,"results":[$created,{"region":"eu-west-1","status":"CHECKING"}]}"""
+        assertEquals(progressResult, call("get_aws_gateway_creation_progress").successText())
+        creationResult = """{"targetUrl":"https://example.invalid","stageName":"v1",$done}"""
+        assertEquals(creationResult, call("create_aws_gateways", """{"targetUrl":"https://example.invalid","regions":["us-east-1","eu-west-1"]}""").successText())
+        for (bad in listOf(""""note":null""", """"note":5""", """"note":["$note"]""")) {
+            creationResult = """{$head,$bad,$done}"""
+            assertEquals("Error: AWS IP Rotator returned an invalid response for createGateways.", call("create_aws_gateways", creationArgs).errorText(), bad)
+        }
+    }
+
     @Test fun `malformed or mismatched creation results are rejected without leaking details`() {
         fun error() = call("create_aws_gateways", creationArgs).errorText()
         val done = """$head,"state":"COMPLETE","completed":2,"total":2,"elapsedSeconds":1"""
