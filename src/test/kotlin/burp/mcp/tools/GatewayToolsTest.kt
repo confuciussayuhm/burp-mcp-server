@@ -555,6 +555,7 @@ class GatewayToolsTest {
     /**
      * Each sample holds an AWS IP Rotator testGateways call and the reply its own GatewayContractTest produces for it. The
      * rotator repo keeps the originals in the same folder; copy them here whenever that test rewrites them.
+     * RotatorContractSamplesTest fails while the two sets differ.
      */
     @Test fun `the replies AWS IP Rotator's contract samples hold come back unchanged`() {
         val samples = File(javaClass.getResource("/contract/testGateways")!!.toURI()).listFiles()!!.filter { it.extension == "json" }
