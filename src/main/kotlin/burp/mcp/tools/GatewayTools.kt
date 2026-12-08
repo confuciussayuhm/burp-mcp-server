@@ -233,6 +233,11 @@ private const val MAPPING_ACCESS = "Enable mapping access in the rotator Domain 
 private const val WAIT_RANGE = "Supply waitSeconds from 0 to $MAX_PROGRESS_WAIT."
 private const val TARGET_URL = "Supply one literal HTTP(S) base URL without credentials, query or fragment."
 
+/** Tool-description sentences on which gateways a targetUrl finds, for every gateway tool that takes one. */
+private const val TARGET_URL_NAMING = "targetUrl matches by the rotator's gateway naming: only gateways named " +
+    "aws_ip_rotator_<target host, dots as underscores> (case ignored) whose backend is targetUrl count. A gateway " +
+    "renamed, or made by another tool under another name, is found only by listing without targetUrl."
+
 // Provider messages are forwarded only on an exact match: SDK exceptions and responses may contain sensitive data.
 private class Refusals(
     val safe: Set<String>,
@@ -553,10 +558,9 @@ internal fun Server.registerGatewayTools(mbeans: () -> MBeanServer = ManagementF
     mcpTool<ListAwsGateways>(
         "Read one AWS API Gateway inventory page for region and kind (REST by default, V2 for HTTP/WebSocket). " +
             "For a full inventory, use every region returned for each kind and pass each nextPosition back as position until exhausted. " +
-            "Both position and targetUrl default to empty. targetUrl (REST only) matches by the rotator's gateway naming: a " +
-            "page then covers up to 500 APIs and keeps those named aws_ip_rotator_<target host, dots as underscores> whose " +
-            "backend is targetUrl. A gateway renamed, or made by another tool under another name, is found only without " +
-            "targetUrl (25 APIs a page). COMPLETE covers this page only; PARTIAL can include UNKNOWN matches; ERROR means unreadable."
+            "Both position and targetUrl default to empty; targetUrl is for REST only. $TARGET_URL_NAMING A page covers up " +
+            "to 500 APIs with targetUrl and 25 without. COMPLETE covers this page only; PARTIAL can include UNKNOWN matches; " +
+            "ERROR means unreadable."
     ) {
         val apiKind = kind ?: GatewayKind.REST
         require(region.isNotBlank()) { "Supply one AWS region." }
@@ -567,10 +571,8 @@ internal fun Server.registerGatewayTools(mbeans: () -> MBeanServer = ManagementF
         "List every rotator gateway in the connected AWS account, whichever Burp project or machine created it: REST APIs " +
             "with the shape the Rotator UI lists (a /{proxy+} ANY HTTP_PROXY integration). Scans regions (default: the Rotator " +
             "UI's 16 regions) in full and returns within $MAX_PROGRESS_WAIT seconds. Each gateway has region, apiId, name, " +
-            "createdDate, targetUrl (its backend) and proxyUrl (first stage; absent if undeployed). targetUrl, if given, matches " +
-            "by the rotator's gateway naming: it keeps only gateways named aws_ip_rotator_<target host, dots as underscores> " +
-            "whose backend is targetUrl. Use it to check whether a target already has gateways; a gateway renamed, or made " +
-            "by another tool under another name, is found only without targetUrl. complete=false means some region " +
+            "createdDate, targetUrl (its backend) and proxyUrl (first stage; absent if undeployed). targetUrl is optional; use " +
+            "it to check whether a target already has gateways. $TARGET_URL_NAMING complete=false means some region " +
             "status is PARTIAL (uninspected APIs), ERROR or TIMEOUT; list those regions again before relying on a gateway's absence. " +
             "Requires MCP administration in AWS Configuration."
     ) {
@@ -619,9 +621,9 @@ internal fun Server.registerGatewayTools(mbeans: () -> MBeanServer = ManagementF
             "Returns within $MAX_PROGRESS_WAIT seconds. state COMPLETE means every region finished; state RUNNING means creation " +
             "continues in Burp: completed/total and each region's status (QUEUED, CHECKING, CREATING) show progress, and " +
             "get_aws_gateway_creation_progress returns the rest. Do not call this again to wait: only one creation runs at a time. " +
-            "Each region is checked first, by the rotator's gateway naming as list_rotator_gateways targetUrl does: an existing " +
-            "rotator gateway for targetUrl is returned as EXISTS with its apiIds instead of creating a duplicate; UNVERIFIED " +
-            "means the check was incomplete and nothing was created there. FAILED can carry an apiId whose stage did not deploy; " +
+            "Each region is checked first: one that already has a gateway for targetUrl is returned as EXISTS with their apiIds, " +
+            "and nothing is created there. $TARGET_URL_NAMING UNVERIFIED means the check was incomplete and nothing was " +
+            "created there. FAILED can carry an apiId whose stage did not deploy; " +
             "delete it with delete_aws_gateways. addToDomainMapping=true (default false) adds one gateway per requested region " +
             "to the target host's domain mapping when every region has finished (a new mapping starts enabled): each CREATED " +
             "gateway, and for an EXISTS region its oldest gateway with a deployed stage (lowest apiId when equally old). An " +
