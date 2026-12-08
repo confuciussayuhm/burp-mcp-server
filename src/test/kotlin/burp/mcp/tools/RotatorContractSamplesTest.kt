@@ -1,5 +1,6 @@
 package burp.mcp.tools
 
+import org.junit.jupiter.api.Assumptions.abort
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import java.io.File
 import kotlin.io.path.createTempDirectory
@@ -9,16 +10,20 @@ import kotlin.test.fail
 
 class RotatorContractSamplesTest {
     /**
-     * Compares this repo's samples with those in an AWS IP Rotator clone: the one `-ProtatorClone=<path>` names, passed in
-     * by Gradle, or else the sibling clone `../aws-ip-rotator`. Without a sibling clone the check is skipped; a named clone
-     * that is not there fails it.
+     * Compares this repo's samples with those in the first AWS IP Rotator clone that is a folder, of those Gradle passes in
+     * the rotatorClones system property (see build.gradle.kts). Without one the check is skipped, unless the clone was
+     * named with `-ProtatorClone=<path>`: then it fails.
      */
     @Test fun `this repo's testGateways samples match the AWS IP Rotator's`() {
-        val named = System.getProperty("rotatorClone")
-        val clone = File(named ?: "../aws-ip-rotator").absoluteFile.normalize()
-        if (named != null && !clone.isDirectory) fail("-ProtatorClone names $clone, which is not a folder.")
-        assumeTrue(clone.isDirectory, "No AWS IP Rotator clone at $clone, so its testGateways samples were not compared " +
-            "with this repo's. Clone it there or pass -ProtatorClone=<path>.")
+        val candidates = System.getProperty("rotatorClones").orEmpty().split(File.pathSeparator).filter { it.isNotEmpty() }
+            .map { File(it).absoluteFile.normalize() }
+        assumeTrue(candidates.isNotEmpty(), "No rotatorClones system property, so the testGateways samples were not " +
+            "compared with the AWS IP Rotator's. Run the tests with Gradle.")
+        val clone = candidates.firstOrNull { it.isDirectory } ?: run {
+            if (System.getProperty("rotatorCloneNamed").toBoolean()) fail("-ProtatorClone names ${candidates[0]}, which is not a folder.")
+            abort("No AWS IP Rotator clone at ${candidates.joinToString(" or ")}, so its testGateways samples were not " +
+                "compared with this repo's. Clone it there or pass -ProtatorClone=<path>.")
+        }
         val rotatorSamples = clone.resolve(ContractSamples.PATH)
         val outOfStep = ContractSamples.outOfStep(File(ContractSamples.PATH), rotatorSamples)
         if (outOfStep.isNotEmpty()) fail(

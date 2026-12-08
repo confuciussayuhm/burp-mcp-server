@@ -558,7 +558,7 @@ class GatewayToolsTest {
      * RotatorContractSamplesTest fails while the two sets differ.
      */
     @Test fun `the replies AWS IP Rotator's contract samples hold come back unchanged`() {
-        val samples = File(javaClass.getResource("/contract/testGateways")!!.toURI()).listFiles()!!.filter { it.extension == "json" }
+        val samples = File(javaClass.getResource("/${ContractSamples.RESOURCE}")!!.toURI()).listFiles()!!.filter { it.extension == "json" }
         assertEquals(setOf("gatewayUrls-with-headers.json", "domain-with-headers.json"), samples.map { it.name }.toSet())
         for (file in samples) {
             val sample = Json.parseToJsonElement(file.readText()).jsonObject
