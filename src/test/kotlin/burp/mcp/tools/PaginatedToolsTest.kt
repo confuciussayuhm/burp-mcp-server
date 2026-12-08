@@ -5,7 +5,6 @@ import burp.api.montoya.burpsuite.BurpSuite
 import burp.api.montoya.core.Annotations
 import burp.api.montoya.core.BurpSuiteEdition
 import burp.api.montoya.core.Version
-import burp.api.montoya.http.HttpService
 import burp.api.montoya.http.message.HttpHeader
 import burp.api.montoya.http.message.HttpRequestResponse
 import burp.api.montoya.http.message.MimeType
@@ -72,15 +71,12 @@ class PaginatedToolsTest {
     /** Every call made on a fake, as "<label>.<method>", in order. */
     private val calls = mutableListOf<String>()
 
-    /** A Burp interface whose calls are recorded in [calls] and answered by [answer]. */
+    /** A Burp interface whose calls are recorded in [calls] as "<label>.<method>" and answered by [answer]. */
     private inline fun <reified T : Any> fake(label: String, crossinline answer: (method: String, args: List<Any?>) -> Any?): T =
-        JavaProxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java), InvocationHandler { _, method, args ->
-            calls += "$label.${method.name}"
-            answer(method.name, args?.toList().orEmpty())
-        }) as T
-
-    // An Error, so the serialisers' catch (Exception) blocks cannot turn a missing answer into a null field.
-    private fun unexpected(label: String, method: String): Nothing = throw AssertionError("Unexpected call $label.$method")
+        fake { method, args ->
+            calls += "$label.$method"
+            answer(method, args)
+        }
 
     private fun bytes(label: String, text: String): BurpBytes = fake(label) { m, _ ->
         when (m) { "length" -> text.length; "toString" -> text; else -> unexpected(label, m) }
@@ -88,10 +84,6 @@ class PaginatedToolsTest {
 
     private fun header(name: String, value: String): HttpHeader = fake("header") { m, _ ->
         when (m) { "name" -> name; "value" -> value; else -> unexpected("header", m) }
-    }
-
-    private fun service(host: String): HttpService = fake("service") { m, _ ->
-        when (m) { "host" -> host; "port" -> 443; "secure" -> true; else -> unexpected("service", m) }
     }
 
     private fun annotations(notes: String?): Annotations = fake("annotations") { m, _ ->
@@ -102,7 +94,7 @@ class PaginatedToolsTest {
         when (m) {
             "method" -> e.method
             "url" -> e.url
-            "httpService" -> service(e.host)
+            "httpService" -> fakeService(e.host)
             "isInScope" -> e.inScope
             "headers" -> listOf(header("Host", e.host))
             "bodyToString" -> e.requestBody
@@ -140,7 +132,7 @@ class PaginatedToolsTest {
             "id" -> id
             "request", "finalRequest" -> request("proxy#$id.request", e)
             "response", "originalResponse" -> response("proxy#$id.response", e)
-            "httpService" -> service(e.host)
+            "httpService" -> fakeService(e.host)
             "mimeType" -> if (e.status == null) MimeType.NONE else e.mime
             "edited" -> false
             "annotations" -> annotations(e.notes)
@@ -165,7 +157,7 @@ class PaginatedToolsTest {
             "name" -> name
             "detail" -> "detail $id"
             "remediation" -> null
-            "httpService" -> service(e.host)
+            "httpService" -> fakeService(e.host)
             "baseUrl" -> e.url
             "severity" -> severity
             "confidence" -> BurpConfidence.FIRM
