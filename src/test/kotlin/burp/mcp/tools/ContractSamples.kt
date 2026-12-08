@@ -14,17 +14,17 @@ object ContractSamples {
     const val PATH = "src/test/resources/$RESOURCE"
 
     /**
-     * One line for each sample that is not the same in [ours] and [rotators]: it differs, or only one side has it. Line
-     * endings do not count, because a Windows checkout can turn a sample's LF into CRLF.
+     * One line for each sample that is not the same in [ourSamples] and [rotatorSamples]: it differs, or only one side has
+     * it. Line endings do not count, because a Windows checkout can turn a sample's LF into CRLF.
      */
-    fun outOfStep(ours: File, rotators: File): List<String> {
-        val mine = read(ours)
-        val theirs = read(rotators)
-        return (mine.keys + theirs.keys).sorted().mapNotNull { name ->
+    fun outOfStep(ourSamples: File, rotatorSamples: File): List<String> {
+        val ours = read(ourSamples)
+        val theirs = read(rotatorSamples)
+        return (ours.keys + theirs.keys).sorted().mapNotNull { name ->
             when {
-                name !in mine -> "$name: only in the AWS IP Rotator"
+                name !in ours -> "$name: only in the AWS IP Rotator"
                 name !in theirs -> "$name: only in this repo"
-                mine[name] != theirs[name] -> "$name: differs"
+                ours[name] != theirs[name] -> "$name: differs"
                 else -> null
             }
         }
