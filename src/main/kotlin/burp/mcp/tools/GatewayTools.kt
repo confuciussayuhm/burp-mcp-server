@@ -236,6 +236,8 @@ private const val OPT_IN = "Connect to AWS and enable MCP administration in the 
 private const val MAPPING_ACCESS = "Enable mapping access in the rotator Domain Mappings tab."
 private const val WAIT_RANGE = "Supply waitSeconds from 0 to $MAX_PROGRESS_WAIT."
 private const val TARGET_URL = "Supply one literal HTTP(S) base URL without credentials, query or fragment."
+/** How every gateway tool that takes a targetUrl refuses one the rotator would refuse, before calling the rotator. */
+private const val TARGET_URL_INPUT = "Supply one HTTP(S) base targetUrl without credentials, query or fragment."
 
 /** Tool-description sentences on which gateways a targetUrl finds, for every gateway tool that takes one. */
 private const val TARGET_URL_NAMING = "targetUrl matches by the rotator's gateway naming: only gateways named " +
@@ -569,6 +571,7 @@ internal fun Server.registerGatewayTools(mbeans: () -> MBeanServer = ManagementF
         val apiKind = kind ?: GatewayKind.REST
         require(region.isNotBlank()) { "Supply one AWS region." }
         require(apiKind == GatewayKind.REST || targetUrl.isNullOrEmpty()) { "targetUrl is supported for REST only." }
+        require(targetUrl.isNullOrEmpty() || isHttpBaseUrl(targetUrl)) { TARGET_URL_INPUT }
         invoke("list", region, apiKind.name, position.orEmpty(), targetUrl.orEmpty())
     }
     mcpTool<ListRotatorGateways>(
@@ -584,7 +587,7 @@ internal fun Server.registerGatewayTools(mbeans: () -> MBeanServer = ManagementF
         require(scan == null || (scan.size in 1..32 && scan.all(regionPattern::matches) && scan.distinct().size == scan.size)) {
             "Supply 1–32 distinct region names, or omit regions for the Rotator UI regions."
         }
-        require(targetUrl.isNullOrEmpty() || isHttpBaseUrl(targetUrl)) { "Supply one HTTP(S) base targetUrl without credentials, query or fragment." }
+        require(targetUrl.isNullOrEmpty() || isHttpBaseUrl(targetUrl)) { TARGET_URL_INPUT }
         val response = invoke("rotatorGateways", scan.orEmpty().toTypedArray(), targetUrl.orEmpty())
         checked<RotatorListing>("rotatorGateways", response) { isConsistent(scan) }
     }
@@ -636,7 +639,7 @@ internal fun Server.registerGatewayTools(mbeans: () -> MBeanServer = ManagementF
             "gateway already in the mapping is not added twice, so mapping.added counts only new ones. Needs mapping access " +
             "in the Domain Mappings tab. Never changes the master switch. Requires MCP administration in AWS Configuration."
     ) {
-        require(isHttpBaseUrl(targetUrl)) { "Supply one HTTP(S) base targetUrl without credentials, query or fragment." }
+        require(isHttpBaseUrl(targetUrl)) { TARGET_URL_INPUT }
         require(stageName != null && stagePattern.matches(stageName)) { "Supply a stageName of 1–128 letters, digits, underscores or hyphens." }
         require(regions.size in 1..16 && regions.all(regionPattern::matches) && regions.distinct().size == regions.size) {
             "Supply 1–16 distinct region names from the Rotator UI."

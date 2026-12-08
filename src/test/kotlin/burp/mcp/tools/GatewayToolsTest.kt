@@ -11,6 +11,7 @@ import io.modelcontextprotocol.kotlin.sdk.types.TextContent
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonArray
@@ -401,6 +402,30 @@ class GatewayToolsTest {
         assertEquals(creationResult, call("create_aws_gateways", """{"targetUrl":"$target","regions":["us-east-1"]}""").successText())
         assertEquals(listing, call("list_rotator_gateways", """{"targetUrl":"$target"}""").successText())
         assertEquals(listOf(listOf("createGateways", target, "v1", "us-east-1", "false"), listOf("rotatorGateways", target)), calls)
+    }
+
+    /** What each gateway tool that takes a targetUrl does with target: REACHED when it calls the rotator, else its error. */
+    private fun targetUrlOutcomes(target: String): Map<String, String> {
+        val url = JsonPrimitive(target).toString()
+        return mapOf(
+            "create_aws_gateways" to """{"targetUrl":$url,"regions":["us-east-1"]}""",
+            "list_rotator_gateways" to """{"targetUrl":$url}""",
+            "list_aws_gateways" to """{"region":"us-east-1","targetUrl":$url}"""
+        ).mapValues { (tool, args) ->
+            calls.clear()
+            val result = call(tool, args)
+            if (calls.isNotEmpty()) "REACHED" else (result.content.single() as TextContent).text
+        }
+    }
+
+    @Test fun `every gateway tool refuses a targetUrl with credentials, a query, a fragment or another scheme alike`() {
+        val refused = "Error: Supply one HTTP(S) base targetUrl without credentials, query or fragment."
+        for (target in listOf("https://user@example.invalid", "https://u:p@my_host.example.com", "https://example.invalid/base?a=1",
+            "https://my_host.example.com/base?a=1", "https://example.invalid/base#b", "https://my_host.example.com#b",
+            "ftp://example.invalid", "ftp://my_host.example.com", "my_host.example.com")) {
+            assertEquals(mapOf("create_aws_gateways" to refused, "list_rotator_gateways" to refused, "list_aws_gateways" to refused),
+                targetUrlOutcomes(target), target)
+        }
     }
 
     @Test fun `malformed or mismatched creation results are rejected without leaking details`() {
