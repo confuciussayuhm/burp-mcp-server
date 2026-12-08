@@ -129,11 +129,7 @@ Supply `domain` or `gatewayUrls`, not both. `testGateways(String, String[], Stri
 
 The two error cases are told apart by API Gateway's `x-amzn-Remapped-*` response headers. API Gateway adds them only to a response it relays from the backend, so an `x-amzn-ErrorType` that arrives with them came from the target, and one without them came from the rotator gateway.
 
-A reply outside this contract is an MCP error that names the part that failed, such as `headerNames` or `results[3].contentType`, and never repeats the reply's content. It usually means the AWS IP Rotator and MCP server builds loaded in Burp do not match: reload both from current builds.
-
-The samples in `src/test/resources/contract/testGateways/` are replies that the rotator's `GatewayContractTest` produces, and this server's tests check that it accepts them. The rotator keeps the originals at the same path in its own repo. After a deliberate change to the reply, its test rewrites them there when run with `-DupdateContract=true`; copy them here, and delete any sample the rotator no longer has.
-
-`./gradlew test` checks that the two sets are still in step. `RotatorContractSamplesTest` compares this repo's samples with those in an AWS IP Rotator clone, ignoring line endings, and fails, naming each sample that differs or that only one side has. It looks for the clone beside this one, at `../aws-ip-rotator`, and then, when this one is a git worktree, beside its main clone; pass `-ProtatorClone=<path>` (or set `ORG_GRADLE_PROJECT_rotatorClone`) to use another. The check compares against whatever branch that rotator clone has checked out. With no clone in those places, the check is skipped: Gradle lists it as `SKIPPED`, and the test report says where it looked. A clone named with `-ProtatorClone` that is not there fails the check. A change to the rotator's samples alone is enough to make Gradle run the tests again.
+A reply outside this contract is an MCP error that names the part that failed, such as `headerNames` or `results[3].contentType`, and never repeats the reply's content. It usually means the AWS IP Rotator and MCP server builds loaded in Burp do not match: reload both from current builds. The [contract samples](#aws-ip-rotator-contract-samples) check this server against the rotator's own replies.
 
 ### Gateway creation
 
@@ -203,6 +199,17 @@ To delete all rotator gateways, pass every `{region, apiId}` that `list_rotator_
 | `FAILED` | `error` is the AWS error code, `SessionChanged` (the opt-in was cleared or AWS reconnected) or `InternalError`. |
 
 A deleted gateway is removed from every domain mapping that used it, reported in a `mappings` array; `mappingError: "MappingUpdateFailed"` means AWS deleted it but a mapping could not be updated. AWS throttles REST API deletion per account and region to about one every 30 seconds, so a large batch takes minutes: regions run in parallel, and gateways within a region run in order. While `state` is `RUNNING`, call `get_aws_gateway_deletion_progress` until it reports `COMPLETE`. Only one deletion run at a time; a second call before the first completes returns an MCP error that points to the progress tool. V2 APIs are inventory-only. Invocation failures (for example, Rotator unloaded or the opt-in missing) are MCP errors (`isError: true`). These tools cannot change rotation or routing, or send traffic to the target; [`test_aws_gateways`](#gateway-testing) is the one gateway tool that does.
+
+### AWS IP Rotator contract samples
+
+The samples in `src/test/resources/contract/` are replies that the rotator's `GatewayContractTest` produces, one folder for each rotator operation, and this server's tests check that it returns each of them unchanged:
+
+- `testGateways/`: `test_aws_gateways` replies for chosen gateway URLs and for a domain, both with headers.
+- `createGateways/`: `create_aws_gateways` replies for a `targetUrl` without a path (one region in each final status, and a `mapping`) and for one with a path (a `note`, and no `mapping`). `get_aws_gateway_creation_progress` must return the same replies.
+
+The rotator keeps the originals at the same paths in its own repo. After a deliberate change to a reply, its test rewrites them there when run with `-DupdateContract=true`; copy them here, and delete any sample the rotator no longer has. A folder for an operation that no test here checks fails the tests until one does.
+
+`./gradlew test` checks that the two sets are still in step. `RotatorContractSamplesTest` compares this repo's samples with those in an AWS IP Rotator clone, ignoring line endings, and fails, naming each sample that differs or that only one side has by its folder and file, such as `createGateways/targetUrl-with-path.json`. It looks for the clone beside this one, at `../aws-ip-rotator`, and then, when this one is a git worktree, beside its main clone; pass `-ProtatorClone=<path>` (or set `ORG_GRADLE_PROJECT_rotatorClone`) to use another. The check compares against whatever branch that rotator clone has checked out. With no clone in those places, the check is skipped: Gradle lists it as `SKIPPED`, and the test report says where it looked. A clone named with `-ProtatorClone` that is not there fails the check. A change to the rotator's samples alone is enough to make Gradle run the tests again.
 
 ### HTTP Requests
 
