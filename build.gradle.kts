@@ -1,4 +1,7 @@
+import java.io.ByteArrayOutputStream
+import java.io.OutputStream
 import java.time.Instant
+import javax.inject.Inject
 
 plugins {
     alias(libs.plugins.kotlin.jvm)
@@ -50,9 +53,12 @@ tasks {
         testLogging { events("skipped") }
 
         // RotatorContractSamplesTest compares the testGateways samples with those of the first AWS IP Rotator clone in
-        // rotatorClones that is a folder: the one -ProtatorClone=<path> names, or else the sibling clone ../aws-ip-rotator.
+        // rotatorClones that is a folder: the one -ProtatorClone=<path> names, or else the sibling clone ../aws-ip-rotator,
+        // or else, in a git worktree, the sibling of its main clone. Without git only ../aws-ip-rotator is tried.
         val namedClone = providers.gradleProperty("rotatorClone").orNull
-        val rotatorClones = listOf(file(namedClone ?: "../aws-ip-rotator"))
+        val mainClone = providers.of(MainClone::class.java) { parameters.projectDir.set(layout.projectDirectory) }.orNull
+        val rotatorClones = if (namedClone != null) listOf(file(namedClone))
+            else listOfNotNull(file("../aws-ip-rotator"), mainClone?.resolveSibling("aws-ip-rotator")).distinct()
         systemProperty("rotatorClones", rotatorClones.joinToString(File.pathSeparator))
         systemProperty("rotatorCloneNamed", namedClone != null)
         // Those samples are a test input, so a change in the rotator's copies reruns the tests instead of reusing a result.
@@ -111,4 +117,28 @@ tasks {
 tasks.wrapper {
     gradleVersion = "9.2.0"
     distributionType = Wrapper.DistributionType.BIN
+}
+
+/**
+ * The main clone's folder, found from `git rev-parse --git-common-dir`, also when projectDir is in a worktree of it. Null
+ * without git or outside a repository. It is a ValueSource so that a missing git gives null when the configuration cache
+ * runs it again, instead of failing the build.
+ */
+abstract class MainClone : ValueSource<File, MainClone.Parameters> {
+    interface Parameters : ValueSourceParameters { val projectDir: DirectoryProperty }
+
+    @get:Inject abstract val execOperations: ExecOperations
+
+    override fun obtain(): File? = runCatching {
+        val projectDir = parameters.projectDir.get().asFile
+        val gitCommonDir = ByteArrayOutputStream()
+        execOperations.exec {
+            commandLine("git", "rev-parse", "--git-common-dir")
+            workingDir = projectDir
+            standardOutput = gitCommonDir
+            errorOutput = OutputStream.nullOutputStream()
+            isIgnoreExitValue = true
+        }
+        gitCommonDir.toString().trim().takeIf { it.isNotEmpty() }?.let { projectDir.resolve(it).normalize().parentFile }
+    }.getOrNull()
 }
