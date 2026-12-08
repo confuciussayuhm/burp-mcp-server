@@ -5,9 +5,9 @@ internal const val CRLF_HEADER_BLOCK = "The request line and headers get CRLF li
     "ends them, so LF-only content works on HTTP/1.1 and on HTTP/2. The body is passed through unchanged."
 
 /**
- * Returns [content], a raw HTTP request, with its header block (request line and headers) ending every
- * line in CRLF. Blank lines before the request line are dropped, as HTTP parsers do. The header block ends
- * at the next empty line; everything after that line is the body, returned unchanged. A request with no
+ * Returns [content], a raw HTTP request or response, with its header block (start line and headers) ending
+ * every line in CRLF. Blank lines before the start line are dropped, as HTTP parsers do. The header block ends
+ * at the next empty line; everything after that line is the body, returned unchanged. A message with no
  * empty line has no body, and gets the blank line that closes its header block.
  */
 internal fun withCrlfHeaderBlock(content: String): String {
