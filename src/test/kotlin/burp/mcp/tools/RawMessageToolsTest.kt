@@ -37,7 +37,6 @@ import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import java.lang.reflect.InvocationHandler
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import kotlin.test.AfterTest
@@ -45,28 +44,14 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import burp.api.montoya.proxy.Proxy as BurpProxy
-import java.lang.reflect.Proxy as JavaProxy
 
 /**
  * The tools that take a raw HTTP message as text, checked by what they hand Burp to send or forward. Each one
  * gives the start line and headers CRLF line endings and passes the body through unchanged.
  */
 class RawMessageToolsTest {
-    /** A Burp interface whose calls are answered by [answer]. */
-    private inline fun <reified T : Any> fake(crossinline answer: (method: String, args: List<Any?>) -> Any?): T =
-        JavaProxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java), InvocationHandler { _, method, args ->
-            answer(method.name, args?.toList().orEmpty())
-        }) as T
-
-    // An Error, so the tools' catch (Exception) blocks cannot turn a missing answer into a fallback.
-    private fun unexpected(label: String, method: String): Nothing = throw AssertionError("Unexpected call $label.$method")
-
     /** Every raw message the tools handed Burp to send or forward, in order. */
     private val sent = mutableListOf<String>()
-
-    private fun service(host: String, port: Int, secure: Boolean): HttpService = fake { m, _ ->
-        when (m) { "host" -> host; "port" -> port; "secure" -> secure; "toString" -> "$host:$port"; else -> unexpected("service", m) }
-    }
 
     /** A request as Burp's message factory builds it from [raw]. */
     private fun request(service: HttpService, raw: String): HttpRequest = fake { m, _ ->
@@ -81,7 +66,7 @@ class RawMessageToolsTest {
     /** Burp's message factory, which every HttpRequest.httpRequest(...) and similar static call reaches. */
     private val factory: MontoyaObjectFactory = fake { m, args ->
         when (m) {
-            "httpService" -> service(args[0] as String, args[1] as Int, args[2] as Boolean)
+            "httpService" -> fakeService(args[0] as String, args[1] as Int, args[2] as Boolean)
             "httpRequest" -> request(args[0] as HttpService, args[1] as String)
             "httpResponse" -> response(args[0] as String)
             // What a proxy handler returns to forward a message: Burp forwards the message it is given.
@@ -142,7 +127,7 @@ class RawMessageToolsTest {
         when (m) {
             "method" -> "POST"
             "url" -> "https://a.example/upload"
-            "httpService" -> service("a.example", 443, true)
+            "httpService" -> fakeService("a.example")
             "listenerInterface" -> "127.0.0.1:8080"
             "toString" -> raw
             else -> unexpected("proxiedRequest", m)
