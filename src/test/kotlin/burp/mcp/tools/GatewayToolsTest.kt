@@ -428,7 +428,10 @@ class GatewayToolsTest {
         }
     }
 
-    /** The targets come from the AWS IP Rotator's TargetTest, which pins how its Target.parse reads one. */
+    /**
+     * The targets come from the AWS IP Rotator's TargetTest. Each tool must answer as the rotator's MCP operations do,
+     * which read a targetUrl with Target.parseBackend.
+     */
     @Test fun `every gateway tool accepts exactly the targetUrl values the rotator reads as a target`() {
         val prefix = "https://x.example/"
         for (target in listOf("https://my_host.example.com/base", "HTTPS://My_Host.example.com:8443/base/", "http://_dmarc.example.com",
