@@ -234,12 +234,12 @@ private fun isRotatorTarget(value: String): Boolean = try {
     val uri = URI(text)
     val authority = uri.rawAuthority
     // java.net.URI reads a host only in RFC 2396's grammar, which has no underscore, while DNS names and the rotator
-    // allow one. Read the authority again with each underscore standing in for a letter, as the rotator does.
-    val readable = if (uri.host == null && authority != null && '_' in authority) URI("//" + authority.replace('_', 'x')) else uri
+    // allow one. Read the authority again with each underscore replaced by an x, as the rotator does.
+    val underscoresAsX = if (uri.host == null && authority != null && '_' in authority) URI("//" + authority.replace('_', 'x')) else uri
     text.length <= 2048 && text.all { it.code in 33..126 } &&
-        (uri.scheme.equals("http", true) || uri.scheme.equals("https", true)) && readable.host != null &&
-        readable.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null &&
-        readable.port != 0 && readable.port <= 65535 && !authority.endsWith(":")
+        (uri.scheme.equals("http", true) || uri.scheme.equals("https", true)) && underscoresAsX.host != null &&
+        underscoresAsX.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null &&
+        underscoresAsX.port != 0 && underscoresAsX.port <= 65535 && !authority.endsWith(":")
 } catch (_: URISyntaxException) {
     false
 }
