@@ -205,7 +205,7 @@ A deleted gateway is removed from every domain mapping that used it, reported in
 The samples in `src/test/resources/contract/` are replies that the rotator's `GatewayContractTest` produces, one folder for each rotator operation, and this server's tests check that it returns each of them unchanged:
 
 - `testGateways/`: `test_aws_gateways` replies for chosen gateway URLs and for a domain, both with headers.
-- `createGateways/`: `create_aws_gateways` replies for a `targetUrl` without a path (one region in each final status, and a `mapping`) and for one with a path (a `note`, and no `mapping`). `get_aws_gateway_creation_progress` must return the same replies.
+- `createGateways/`: `create_aws_gateways` replies for a `targetUrl` without a path (each final status at least once, `FAILED` both with an `apiId` and without, and a `mapping`) and for one with a path (a `note`, and no `mapping`). `get_aws_gateway_creation_progress` must return the same replies.
 
 The rotator keeps the originals at the same paths in its own repo. After a deliberate change to a reply, its test rewrites them there when run with `-DupdateContract=true`; copy them here, and delete any sample the rotator no longer has. A folder for an operation that no test here checks fails the tests until one does.
 
