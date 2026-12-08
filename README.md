@@ -133,13 +133,13 @@ A reply outside this contract is an MCP error that names the part that failed, s
 
 ### Gateway creation
 
-`create_aws_gateways` creates rotator gateways (AWS API Gateway REST APIs) in the AWS account the AWS IP Rotator is connected to, one per region, with no prompt in Burp. It needs **Allow MCP gateway inventory, creation and cleanup** in the Rotator's AWS Configuration tab. Supply one HTTP(S) base `targetUrl` without credentials, query or fragment, and a nonempty `regions` array of up to 16 distinct region names from the Rotator UI. Omit `stageName` to use `v1`; an explicit stage must be 1–128 letters, digits, underscores or hyphens. Set `addToDomainMapping` to `true` to add the new gateways to the target host's domain mapping; that also needs mapping access in the Domain Mappings tab.
+`create_aws_gateways` creates rotator gateways (AWS API Gateway REST APIs) in the AWS account the AWS IP Rotator is connected to, one per region, with no prompt in Burp. It needs **Allow MCP gateway inventory, creation and cleanup** in the Rotator's AWS Configuration tab. Supply one HTTP(S) base `targetUrl` without credentials, query or fragment, and a nonempty `regions` array of up to 16 distinct region names from the Rotator UI. Omit `stageName` to use `v1`; an explicit stage must be 1–128 letters, digits, underscores or hyphens. Set `addToDomainMapping` to `true` to add one gateway per requested region, created or already there, to the target host's domain mapping (see below); that also needs mapping access in the Domain Mappings tab.
 
 ```json
 {"targetUrl":"https://example.invalid/base","regions":["us-east-1","eu-west-1"],"addToDomainMapping":true}
 ```
 
-The adapter calls `createGateways(String, String, String[], boolean)` once on `burp.rotator:type=GatewayAdministration,version=1`. The Rotator first reads the REST inventory of each region, up to 8 regions at a time. It creates a gateway only where the complete inventory shows no rotator gateway for the same target.
+The adapter calls `createGateways(String, String, String[], boolean)` once on `burp.rotator:type=GatewayAdministration,version=1`. The Rotator first reads the REST inventory of each region, up to 8 regions at a time. It checks by its gateway naming, as `list_rotator_gateways` does with `targetUrl`: only APIs named `aws_ip_rotator_<host with dots as underscores>` are inspected, and it creates a gateway only where the complete inventory shows none of them with the same target as its backend. A gateway for the same target that was renamed, or made by another tool under another name, is not detected.
 
 Creating gateways in many regions can take longer than an MCP client waits for one tool call, so the tool returns after at most 25 seconds. The work continues in Burp either way. The result reports the run so far:
 
@@ -154,11 +154,18 @@ While `state` is `RUNNING`, call `get_aws_gateway_creation_progress` until it re
 |---|---|
 | `QUEUED`, `CHECKING`, `CREATING` | Still running: waiting for a worker, reading that region's inventory, or creating the gateway. |
 | `CREATED` | New gateway; `apiId` and `proxyUrl` are set. |
-| `EXISTS` | The Rotator already made a gateway for this target URL in that region; `apiIds` lists them. Nothing was created. |
+| `EXISTS` | That region already has a gateway with the Rotator's name for this host and this target URL as its backend; `apiIds` lists them. Nothing was created. |
 | `UNVERIFIED` | The region's API list or a candidate gateway could not be read, so nothing was created. |
 | `FAILED` | AWS refused or the call failed; `error` is the AWS error code. An `apiId` here is an API whose stage did not deploy: delete it with `delete_aws_gateways`. |
 
-With `addToDomainMapping`, a `mapping` object appears once the run is `COMPLETE`. It reports the `domain`, how many gateways were `added`, the new `gatewayCount`, and the mapping's `enabled` and `effective` states. A new mapping starts enabled. The tool never changes the master switch. Only one creation runs at a time; a second call before the first completes returns an MCP error (`isError: true`) that points to the progress tool. A missing opt-in and an incompatible or missing Rotator are MCP errors too.
+With `addToDomainMapping`, the target host's mapping gets one gateway in each requested region once every region has finished:
+
+- A `CREATED` region adds its new gateway.
+- An `EXISTS` region adds its oldest gateway that has a deployed stage (the lowest `apiId` among equally old ones), through that stage's URL. A region whose existing gateways have no deployed stage is left out.
+- An `EXISTS` region the mapping already holds a gateway from adds nothing: the mapping keeps the gateway it has there.
+- A gateway already in the mapping is not added twice, so running the same call again adds 0.
+
+A `mapping` object then appears in the `COMPLETE` result. It reports the `domain`, how many gateways were `added` (new ones only), the new `gatewayCount` (what the mapping holds), and the mapping's `enabled` and `effective` states. A new mapping starts enabled. The tool never changes the master switch. Only one creation runs at a time; a second call before the first completes returns an MCP error (`isError: true`) that points to the progress tool. A missing opt-in and an incompatible or missing Rotator are MCP errors too.
 
 ### AWS gateway inventory and cleanup
 
