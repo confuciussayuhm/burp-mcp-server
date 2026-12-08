@@ -137,13 +137,15 @@ The samples in `src/test/resources/contract/testGateways/` are replies that the 
 
 ### Gateway creation
 
-`create_aws_gateways` creates rotator gateways (AWS API Gateway REST APIs) in the AWS account the AWS IP Rotator is connected to, one per region, with no prompt in Burp. It needs **Allow MCP gateway inventory, creation and cleanup** in the Rotator's AWS Configuration tab. Supply one HTTP(S) base `targetUrl` without credentials, query or fragment, and a nonempty `regions` array of up to 16 distinct region names from the Rotator UI. Omit `stageName` to use `v1`; an explicit stage must be 1–128 letters, digits, underscores or hyphens. Set `addToDomainMapping` to `true` to add gateways, created or already there, to the target host's domain mapping (see below); that also needs mapping access in the Domain Mappings tab.
+`create_aws_gateways` creates rotator gateways (AWS API Gateway REST APIs) in the AWS account the AWS IP Rotator is connected to, one per region, with no prompt in Burp. It needs **Allow MCP gateway inventory, creation and cleanup** in the Rotator's AWS Configuration tab. Supply one HTTP(S) base `targetUrl` without credentials, query or fragment (its host may contain underscores, such as `https://my_host.example.com`), and a nonempty `regions` array of up to 16 distinct region names from the Rotator UI. Omit `stageName` to use `v1`; an explicit stage must be 1–128 letters, digits, underscores or hyphens. Set `addToDomainMapping` to `true` to add gateways, created or already there, to the target host's domain mapping (see below); that also needs mapping access in the Domain Mappings tab.
+
+A gateway serves a whole host, so a path in `targetUrl` is dropped: `https://example.invalid/base` gets gateways for `https://example.invalid`, which the check, the gateway name and the mapping use too. The result's `targetUrl` stays as sent.
 
 ```json
 {"targetUrl":"https://example.invalid/base","regions":["us-east-1","eu-west-1"],"addToDomainMapping":true}
 ```
 
-The adapter calls `createGateways(String, String, String[], boolean)` once on `burp.rotator:type=GatewayAdministration,version=1`. The Rotator first reads the REST inventory of each region, up to 8 regions at a time. It checks by its gateway naming, as `list_rotator_gateways` does with `targetUrl`: only APIs named `aws_ip_rotator_<host with dots as underscores>`, ignoring case, are inspected, and it creates a gateway only where the complete inventory shows none of them with the same target as its backend. A gateway for the same target that was renamed, or made by another tool under another name, is not detected.
+The adapter calls `createGateways(String, String, String[], boolean)` once on `burp.rotator:type=GatewayAdministration,version=1`. The Rotator first reads the REST inventory of each region, up to 8 regions at a time. It checks by its gateway naming, as `list_rotator_gateways` does with `targetUrl`: only APIs named `aws_ip_rotator_<host with dots as underscores>`, ignoring case, are inspected, and it creates a gateway only where the complete inventory shows none of them with the target's host as its backend. A gateway for the same host that was renamed, or made by another tool under another name, is not detected.
 
 Creating gateways in many regions can take longer than an MCP client waits for one tool call, so the tool returns after at most 25 seconds. The work continues in Burp either way. The result reports the run so far:
 
@@ -151,6 +153,7 @@ Creating gateways in many regions can take longer than an MCP client waits for o
 - `completed` and `total`: regions finished out of regions requested
 - `elapsedSeconds`: time since the run started
 - `results`: one entry per requested region, in request order
+- `note`: only when `targetUrl` has a path; it names the path dropped and the target the gateways are for, such as `Dropped the path /base from targetUrl: a gateway serves a whole host, so these gateways are for https://example.invalid.`
 
 While `state` is `RUNNING`, call `get_aws_gateway_creation_progress` until it reports `COMPLETE`. Its optional `waitSeconds` (0–25, default 20) is how long it waits for the run to finish before it returns the latest snapshot, in the same shape. It reports the latest run since MCP administration was enabled, and does not contact AWS itself.
 
@@ -158,7 +161,7 @@ While `state` is `RUNNING`, call `get_aws_gateway_creation_progress` until it re
 |---|---|
 | `QUEUED`, `CHECKING`, `CREATING` | Still running: waiting for a worker, reading that region's inventory, or creating the gateway. |
 | `CREATED` | New gateway; `apiId` and `proxyUrl` are set. |
-| `EXISTS` | That region already has a gateway with the Rotator's name for this host (in any case) and this target URL as its backend; `apiIds` lists them. Nothing was created. |
+| `EXISTS` | That region already has a gateway with the Rotator's name for this host (in any case) and this target's host as its backend; `apiIds` lists them. Nothing was created. |
 | `UNVERIFIED` | The region's API list or a candidate gateway could not be read, so nothing was created. |
 | `FAILED` | AWS refused or the call failed; `error` is the AWS error code. An `apiId` here is an API whose stage did not deploy: delete it with `delete_aws_gateways`. |
 
@@ -178,10 +181,12 @@ Load a compatible AWS IP Rotator extension in the **same Burp instance**, connec
 | Tool | Arguments | JMX operation and result |
 |------|-----------|--------------------------|
 | `list_aws_gateway_regions` | None | `regions()` returns `partition` and `regions` with separate `REST` and `V2` region lists. |
-| `list_aws_gateways` | `region` (required), `kind` (`REST` by default, `V2` for HTTP/WebSocket), `position` and `targetUrl` (both default to `""`) | `list(region, kind, position, targetUrl)` reads **one page** of general AWS inventory and returns `region`, `kind`, `status`, `items`, `nextPosition` and, when applicable, `error`. Without `targetUrl`, a page holds up to 25 APIs. `targetUrl` (REST only) matches by the Rotator's gateway naming: a page then covers up to 500 APIs and keeps only those named `aws_ip_rotator_<host with dots as underscores>`, ignoring case, whose backend is that URL. A gateway renamed, or made by another tool under another name, is found only without `targetUrl`. |
-| `list_rotator_gateways` | `regions` (optional, defaults to the 16 regions of the Create Gateway form), `targetUrl` (optional filter) | `rotatorGateways(regions, targetUrl)` reads **every page** of each region and returns `complete`, one `regions` entry per scanned region, and `gateways`: each rotator gateway's `region`, `apiId`, `name`, `createdDate`, backend `targetUrl` and `proxyUrl`. `targetUrl` matches by the Rotator's gateway naming: it keeps only gateways named `aws_ip_rotator_<host with dots as underscores>`, ignoring case, whose backend is that URL, the same check `create_aws_gateways` makes. A gateway renamed, or made by another tool under another name, is found only without `targetUrl`. |
+| `list_aws_gateways` | `region` (required), `kind` (`REST` by default, `V2` for HTTP/WebSocket), `position` and `targetUrl` (both default to `""`) | `list(region, kind, position, targetUrl)` reads **one page** of general AWS inventory and returns `region`, `kind`, `status`, `items`, `nextPosition` and, when applicable, `error`. Without `targetUrl`, a page holds up to 25 APIs. `targetUrl` (REST only) matches by the Rotator's gateway naming: a page then covers up to 500 APIs and keeps only those named `aws_ip_rotator_<host with dots as underscores>`, ignoring case, whose backend is that URL without its path. A gateway renamed, or made by another tool under another name, is found only without `targetUrl`. |
+| `list_rotator_gateways` | `regions` (optional, defaults to the 16 regions of the Create Gateway form), `targetUrl` (optional filter) | `rotatorGateways(regions, targetUrl)` reads **every page** of each region and returns `complete`, one `regions` entry per scanned region, and `gateways`: each rotator gateway's `region`, `apiId`, `name`, `createdDate`, backend `targetUrl` and `proxyUrl`. `targetUrl` matches by the Rotator's gateway naming: it keeps only gateways named `aws_ip_rotator_<host with dots as underscores>`, ignoring case, whose backend is that URL without its path, the same check `create_aws_gateways` makes. A gateway renamed, or made by another tool under another name, is found only without `targetUrl`. |
 | `delete_aws_gateways` | `gateways` (required): 1 to 500 distinct `{region, apiId}` pairs | `deleteGateways(regions, apiIds)` starts one deletion run and returns its progress within 25 seconds. |
 | `get_aws_gateway_deletion_progress` | `waitSeconds` (optional, 0–25, default 20) | `deletionProgress(waitSeconds)` returns the latest deletion run in the same shape. It does not contact AWS. |
+
+`list_aws_gateways`, `list_rotator_gateways` and `create_aws_gateways` accept the same `targetUrl` values as the Rotator: http or https, a host (underscores allowed), an optional port and path, and no credentials, query or fragment. Any other value is refused before the Rotator is called.
 
 A **rotator gateway** is a REST API with the shape the Rotator creates and its AWS Gateways table lists: a `/{proxy+}` resource whose `ANY` method is an `HTTP_PROXY` integration to `<backend>/{proxy}`. Who created it, and from which Burp project, does not matter. `list_rotator_gateways` is the way to find all of them: a region's `status` is `COMPLETE`, `PARTIAL` (`uninspected` APIs could not be checked), `ERROR` (with a code such as `ACCESS_DENIED`) or `TIMEOUT` (the scan stops after 25 seconds), and `complete` is true only when every region is `COMPLETE`. The backend URL is read from the integration; nothing is sent to it.
 
