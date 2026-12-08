@@ -220,14 +220,22 @@ private val scanError = Regex("[A-Z_]{1,32}")
 private val refusalReasons = setOf("NotARotatorGateway", "MappingAccessDisabled")
 private const val MAX_DELETIONS = 500
 
+/**
+ * Whether the AWS IP Rotator reads value as a target, as its Target.parseBackend does: after one terminal slash is dropped,
+ * a literal URL of printable ASCII up to 2048 characters, http or https, with a host (underscores allowed), any port from
+ * 1 to 65535, and no credentials, query or fragment. A path is allowed; the rotator drops it.
+ */
 private fun isHttpBaseUrl(value: String): Boolean = try {
-    val uri = URI(value)
+    val text = value.removeSuffix("/")
+    val uri = URI(text)
     val authority = uri.rawAuthority
     // java.net.URI reads a host only in RFC 2396's grammar, which has no underscore, while DNS names and the rotator
     // allow one. Read the authority again with each underscore standing in for a letter, as the rotator does.
     val readable = if (uri.host == null && authority != null && '_' in authority) URI("//" + authority.replace('_', 'x')) else uri
-    (uri.scheme.equals("http", true) || uri.scheme.equals("https", true)) && readable.host != null &&
-        readable.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null
+    text.length <= 2048 && text.all { it.code in 33..126 } &&
+        (uri.scheme.equals("http", true) || uri.scheme.equals("https", true)) && readable.host != null &&
+        readable.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null &&
+        readable.port != 0 && readable.port <= 65535 && !authority.endsWith(":")
 } catch (_: URISyntaxException) {
     false
 }
