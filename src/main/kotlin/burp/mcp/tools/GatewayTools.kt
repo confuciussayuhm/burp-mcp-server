@@ -553,8 +553,10 @@ internal fun Server.registerGatewayTools(mbeans: () -> MBeanServer = ManagementF
     mcpTool<ListAwsGateways>(
         "Read one AWS API Gateway inventory page for region and kind (REST by default, V2 for HTTP/WebSocket). " +
             "For a full inventory, use every region returned for each kind and pass each nextPosition back as position until exhausted. " +
-            "Both position and targetUrl default to empty. targetUrl filters only REST rotator-style integrations. " +
-            "COMPLETE covers this page only; PARTIAL can include UNKNOWN matches; ERROR means unreadable."
+            "Both position and targetUrl default to empty. targetUrl (REST only) matches by the rotator's gateway naming: a " +
+            "page then covers up to 500 APIs and keeps those named aws_ip_rotator_<target host, dots as underscores> whose " +
+            "backend is targetUrl. A gateway renamed, or made by another tool under another name, is found only without " +
+            "targetUrl (25 APIs a page). COMPLETE covers this page only; PARTIAL can include UNKNOWN matches; ERROR means unreadable."
     ) {
         val apiKind = kind ?: GatewayKind.REST
         require(region.isNotBlank()) { "Supply one AWS region." }
@@ -565,8 +567,10 @@ internal fun Server.registerGatewayTools(mbeans: () -> MBeanServer = ManagementF
         "List every rotator gateway in the connected AWS account, whichever Burp project or machine created it: REST APIs " +
             "with the shape the Rotator UI lists (a /{proxy+} ANY HTTP_PROXY integration). Scans regions (default: the Rotator " +
             "UI's 16 regions) in full and returns within $MAX_PROGRESS_WAIT seconds. Each gateway has region, apiId, name, " +
-            "createdDate, targetUrl (its backend) and proxyUrl (first stage; absent if undeployed). targetUrl, if given, keeps only " +
-            "gateways for that backend: use it to check whether a target already has gateways. complete=false means some region " +
+            "createdDate, targetUrl (its backend) and proxyUrl (first stage; absent if undeployed). targetUrl, if given, matches " +
+            "by the rotator's gateway naming: it keeps only gateways named aws_ip_rotator_<target host, dots as underscores> " +
+            "whose backend is targetUrl. Use it to check whether a target already has gateways; a gateway renamed, or made " +
+            "by another tool under another name, is found only without targetUrl. complete=false means some region " +
             "status is PARTIAL (uninspected APIs), ERROR or TIMEOUT; list those regions again before relying on a gateway's absence. " +
             "Requires MCP administration in AWS Configuration."
     ) {
