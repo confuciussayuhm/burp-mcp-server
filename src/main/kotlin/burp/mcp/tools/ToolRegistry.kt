@@ -557,7 +557,9 @@ fun Server.registerTools(
         "Provide either modifiedRaw (a complete replacement raw HTTP message) OR replacements " +
         "(a list of {find, replace} pairs applied in order to the original raw message). Use replacements " +
         "for small targeted edits to large bodies (e.g. tampering a single field in a multi-megabyte JSON " +
-        "request) so you do not need to reproduce the whole message. Omit both to forward unchanged."
+        "request) so you do not need to reproduce the whole message. Omit both to forward unchanged. A modified " +
+        "message's start line and headers get CRLF line endings and the blank line that ends them, so LF-only " +
+        "modifiedRaw works; its body is passed through unchanged."
     ) {
         val message = interceptManager.store.getMessage(messageId)
             ?: return@mcpTool "No pending message found with ID: $messageId"

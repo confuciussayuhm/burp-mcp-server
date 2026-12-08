@@ -3,13 +3,21 @@ package burp.mcp.tools
 import burp.api.montoya.MontoyaApi
 import burp.api.montoya.burpsuite.BurpSuite
 import burp.api.montoya.core.BurpSuiteEdition
+import burp.api.montoya.core.Registration
 import burp.api.montoya.core.Version
 import burp.api.montoya.http.Http
 import burp.api.montoya.http.HttpService
 import burp.api.montoya.http.message.requests.HttpRequest
+import burp.api.montoya.http.message.responses.HttpResponse
 import burp.api.montoya.internal.MontoyaObjectFactory
 import burp.api.montoya.internal.ObjectFactoryLocator
 import burp.api.montoya.logging.Logging
+import burp.api.montoya.proxy.http.InterceptedRequest
+import burp.api.montoya.proxy.http.InterceptedResponse
+import burp.api.montoya.proxy.http.ProxyRequestHandler
+import burp.api.montoya.proxy.http.ProxyRequestReceivedAction
+import burp.api.montoya.proxy.http.ProxyResponseHandler
+import burp.api.montoya.proxy.http.ProxyResponseReceivedAction
 import burp.mcp.collab.CollaboratorBroker
 import burp.mcp.history.McpRequestHistory
 import burp.mcp.history.ProxyHandlerCaptureStore
@@ -30,6 +38,8 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.lang.reflect.InvocationHandler
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -63,18 +73,34 @@ class RawMessageToolsTest {
         when (m) { "httpService" -> service; "toString" -> raw; else -> unexpected("request", m) }
     }
 
+    /** A response as Burp's message factory builds it from [raw]. */
+    private fun response(raw: String): HttpResponse = fake { m, _ ->
+        when (m) { "toString" -> raw; else -> unexpected("response", m) }
+    }
+
     /** Burp's message factory, which every HttpRequest.httpRequest(...) and similar static call reaches. */
     private val factory: MontoyaObjectFactory = fake { m, args ->
         when (m) {
             "httpService" -> service(args[0] as String, args[1] as Int, args[2] as Boolean)
             "httpRequest" -> request(args[0] as HttpService, args[1] as String)
+            "httpResponse" -> response(args[0] as String)
+            // What a proxy handler returns to forward a message: Burp forwards the message it is given.
+            "requestInitialInterceptResultDoNotIntercept" -> {
+                sent += args[0].toString()
+                fake<ProxyRequestReceivedAction> { a, _ -> unexpected("requestAction", a) }
+            }
+            "responseInitialInterceptResultDoNotIntercept" -> {
+                sent += args[0].toString()
+                fake<ProxyResponseReceivedAction> { a, _ -> unexpected("responseAction", a) }
+            }
             else -> unexpected("factory", m)
         }
     }
 
     private val previousFactory: MontoyaObjectFactory? = ObjectFactoryLocator.FACTORY.also { ObjectFactoryLocator.FACTORY = factory }
 
-    @AfterTest fun restoreFactory() {
+    @AfterTest fun releaseHeldMessagesAndRestoreFactory() {
+        interceptManager.disable()
         ObjectFactoryLocator.FACTORY = previousFactory
     }
 
@@ -85,7 +111,15 @@ class RawMessageToolsTest {
         }
     }
     private val logging = fake<Logging> { m, _ -> if (m == "logToOutput") null else unexpected("logging", m) }
-    private val proxy = fake<BurpProxy> { m, _ -> unexpected("proxy", m) }
+    private lateinit var requestHandler: ProxyRequestHandler
+    private lateinit var responseHandler: ProxyResponseHandler
+    private val proxy = fake<BurpProxy> { m, args ->
+        when (m) {
+            "registerRequestHandler" -> { requestHandler = args[0] as ProxyRequestHandler; fake<Registration> { r, _ -> unexpected("registration", r) } }
+            "registerResponseHandler" -> { responseHandler = args[0] as ProxyResponseHandler; fake<Registration> { r, _ -> unexpected("registration", r) } }
+            else -> unexpected("proxy", m)
+        }
+    }
     private val version = fake<Version> { m, _ -> if (m == "edition") BurpSuiteEdition.PROFESSIONAL else unexpected("version", m) }
     private val suite = fake<BurpSuite> { m, _ -> if (m == "version") version else unexpected("burpSuite", m) }
     private val api = fake<MontoyaApi> { m, _ ->
@@ -101,6 +135,49 @@ class RawMessageToolsTest {
         val result = runBlocking { server.tools.getValue(tool).handler(CallToolRequest(CallToolRequestParams(tool, arguments))) }
         assertTrue(result.isError != true, "MCP error from $tool $arguments: ${result.content}")
         return (result.content.single() as TextContent).text
+    }
+
+    /** A request from the browser, passing through Burp Proxy as [raw]. */
+    private fun proxiedRequest(raw: String): InterceptedRequest = fake { m, _ ->
+        when (m) {
+            "method" -> "POST"
+            "url" -> "https://a.example/upload"
+            "httpService" -> service("a.example", 443, true)
+            "listenerInterface" -> "127.0.0.1:8080"
+            "toString" -> raw
+            else -> unexpected("proxiedRequest", m)
+        }
+    }
+
+    /** A response from the server to a proxied request, passing through Burp Proxy as [raw]. */
+    private fun proxiedResponse(raw: String): InterceptedResponse = fake { m, _ ->
+        when (m) {
+            "statusCode" -> 200.toShort()
+            "listenerInterface" -> "127.0.0.1:8080"
+            "initiatingRequest" -> proxiedRequest("POST /upload HTTP/1.1\r\nHost: a.example\r\n\r\n")
+            "toString" -> raw
+            else -> unexpected("proxiedResponse", m)
+        }
+    }
+
+    /**
+     * Turns the agent intercept on and has Burp Proxy pass on a message through [proxyHandler], which holds it.
+     * Once it is held, [decide] runs with its message id; then this waits for the handler to tell Burp what to forward.
+     */
+    private fun intercept(proxyHandler: () -> Any, decide: (messageId: String) -> Unit) {
+        interceptManager.register()
+        interceptManager.enable()
+        val proxyThread = CompletableFuture.supplyAsync(proxyHandler)
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        var held = interceptManager.store.pendingMessages().firstOrNull()
+        while (held == null) {
+            if (proxyThread.isDone) proxyThread.get() // a handler that returned without holding: surface why
+            assertTrue(System.nanoTime() < deadline, "The agent intercept never held the message")
+            Thread.sleep(5)
+            held = interceptManager.store.pendingMessages().firstOrNull()
+        }
+        decide(held.id)
+        proxyThread.get(10, TimeUnit.SECONDS)
     }
 
     /** Asserts that the tools handed Burp exactly [expected], showing each CR and LF on a mismatch. */
@@ -133,5 +210,27 @@ class RawMessageToolsTest {
             "POST /notes HTTP/1.1\r\nHost: a.example\r\nContent-Type: text/plain\r\n\r\nfirst line\none\nlast line\n",
             "POST /notes HTTP/1.1\r\nHost: a.example\r\nContent-Type: text/plain\r\n\r\nfirst line\ntwo\nthree\nlast line\n",
         )
+    }
+
+    @Test fun `a request modified through the intercept tools keeps the LFs in its body, with CRLF in its request line and headers`() {
+        intercept({ requestHandler.handleRequestReceived(proxiedRequest("POST /upload HTTP/1.1\r\nHost: a.example\r\nContent-Length: 2\r\n\r\n{}")) }) { id ->
+            text("forward_intercepted_message") {
+                put("messageId", id)
+                put("modifiedRaw", "POST /upload HTTP/1.1\nHost: a.example\nContent-Type: application/json\nContent-Length: 22\n\n$jsonBody")
+            }
+        }
+
+        assertSent("POST /upload HTTP/1.1\r\nHost: a.example\r\nContent-Type: application/json\r\nContent-Length: 22\r\n\r\n{\n  \"a\": 1,\n  \"b\": 2\n}")
+    }
+
+    @Test fun `a response modified through the intercept tools keeps the LFs in its body, with CRLF in its status line and headers`() {
+        intercept({ responseHandler.handleResponseReceived(proxiedResponse("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")) }) { id ->
+            text("forward_intercepted_message") {
+                put("messageId", id)
+                put("modifiedRaw", "HTTP/1.1 200 OK\nContent-Type: application/json\nContent-Length: 22\n\n$jsonBody")
+            }
+        }
+
+        assertSent("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 22\r\n\r\n{\n  \"a\": 1,\n  \"b\": 2\n}")
     }
 }
