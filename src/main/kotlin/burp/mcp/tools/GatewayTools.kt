@@ -624,12 +624,13 @@ internal fun Server.registerGatewayTools(mbeans: () -> MBeanServer = ManagementF
             "Each region is checked first: one that already has a gateway for targetUrl is returned as EXISTS with their apiIds, " +
             "and nothing is created there. $TARGET_URL_NAMING UNVERIFIED means the check was incomplete and nothing was " +
             "created there. FAILED can carry an apiId whose stage did not deploy; " +
-            "delete it with delete_aws_gateways. addToDomainMapping=true (default false) adds one gateway per requested region " +
-            "to the target host's domain mapping when every region has finished (a new mapping starts enabled): each CREATED " +
-            "gateway, and for an EXISTS region its oldest gateway with a deployed stage (lowest apiId when equally old). An " +
-            "EXISTS region with no deployed gateway, or one the mapping already holds a gateway from, adds nothing. A gateway " +
-            "already in the mapping is not added twice, so mapping.added counts only new ones. Needs mapping access in the " +
-            "Domain Mappings tab. Never changes the master switch. Requires MCP administration in AWS Configuration."
+            "delete it with delete_aws_gateways. addToDomainMapping=true (default false) adds to the target host's domain " +
+            "mapping, once every region has finished (a new mapping starts enabled): every gateway the run created, and for an " +
+            "EXISTS region its oldest gateway with a deployed stage, or none if no stage is deployed or the stages can't be " +
+            "read. FAILED and UNVERIFIED regions add none. A region the mapping already holds a gateway from gets none found " +
+            "in AWS, only one the run created; the rotator does not check that the mapped gateway still exists in AWS. A " +
+            "gateway already in the mapping is not added twice, so mapping.added counts only new ones. Needs mapping access " +
+            "in the Domain Mappings tab. Never changes the master switch. Requires MCP administration in AWS Configuration."
     ) {
         require(isHttpBaseUrl(targetUrl)) { "Supply one HTTP(S) base targetUrl without credentials, query or fragment." }
         require(stageName != null && stagePattern.matches(stageName)) { "Supply a stageName of 1–128 letters, digits, underscores or hyphens." }
