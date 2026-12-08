@@ -3,6 +3,7 @@ package burp.mcp.tools
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 
 /**
@@ -21,7 +22,10 @@ object ContractSamples {
      * One sample: an AWS IP Rotator MBean call, written with the argument names of the MCP tool that makes it, and the
      * reply the rotator returned for it.
      */
-    class Sample(val name: String, val request: JsonObject, val reply: JsonObject)
+    class Sample(val name: String, val request: JsonObject, val reply: JsonObject) {
+        /** The text of the call's argument [key], such as a JSON string's content or a number's digits. */
+        fun requestText(key: String): String = request.getValue(key).jsonPrimitive.content
+    }
 
     /** The operations this repo holds samples of. */
     fun operations(): Set<String> = folder().listFiles()!!.filter { it.isDirectory }.map { it.name }.toSet()
