@@ -5,7 +5,7 @@ import burp.api.montoya.core.Registration
 import burp.api.montoya.http.message.requests.HttpRequest
 import burp.api.montoya.http.message.responses.HttpResponse
 import burp.api.montoya.proxy.http.*
-import burp.mcp.tools.withCrlfHeaderBlock
+import burp.mcp.http.withCrlfHeaderBlock
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException

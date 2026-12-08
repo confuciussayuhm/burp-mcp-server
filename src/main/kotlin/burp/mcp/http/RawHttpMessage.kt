@@ -1,11 +1,4 @@
-package burp.mcp.tools
-
-/**
- * Tool-description sentence for the tools that pass a raw HTTP request or response through [withCrlfHeaderBlock]. A
- * tool that needs to say more, such as which argument it applies to, says it after this sentence.
- */
-internal const val CRLF_HEADER_BLOCK = "The start line and headers get CRLF line endings and the blank line that " +
-    "ends them, so LF-only text works; the body is passed through unchanged."
+package burp.mcp.http
 
 /**
  * Returns [content], a raw HTTP request or response, with its header block (start line and headers) ending
