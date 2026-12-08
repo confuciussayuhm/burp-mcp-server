@@ -7,7 +7,11 @@ import java.io.File
  * repo keeps copies at the same path, which GatewayToolsTest checks this server accepts.
  */
 object ContractSamples {
-    const val PATH = "src/test/resources/contract/testGateways"
+    /** The samples' folder on the test classpath. */
+    const val RESOURCE = "contract/testGateways"
+
+    /** The samples' folder in this repo and in the rotator's. build.gradle.kts keeps its own copy, as rotatorSamples. */
+    const val PATH = "src/test/resources/$RESOURCE"
 
     /**
      * One line for each sample that is not the same in [ours] and [rotators]: it differs, or only one side has it. Line
