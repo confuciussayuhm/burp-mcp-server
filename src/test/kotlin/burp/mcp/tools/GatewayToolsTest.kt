@@ -18,6 +18,8 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import org.junit.jupiter.api.DynamicTest.dynamicTest
+import org.junit.jupiter.api.TestFactory
 import javax.management.MBeanServerFactory
 import javax.management.ObjectName
 import javax.management.StandardMBean
@@ -625,15 +627,26 @@ class GatewayToolsTest {
     /**
      * Each sample holds an AWS IP Rotator call and the reply its own GatewayContractTest produces for it, in one folder for
      * each operation. The rotator repo keeps the originals in the same folders; copy them here whenever that test rewrites
-     * them. RotatorContractSamplesTest fails while the two sets differ, and this test fails when the rotator samples an
-     * operation that no test here returns the replies of.
+     * them. RotatorContractSamplesTest fails while the two sets differ.
+     *
+     * This map holds the check of each operation's samples, by its folder name. The guard and the test factory below both
+     * read it, so an operation the rotator samples fails the tests until it has a check here.
      */
+    private val sampleChecks: Map<String, (List<ContractSamples.Sample>) -> Unit> = mapOf(
+        "testGateways" to ::testGatewaysRepliesComeBackUnchanged,
+        "createGateways" to ::createGatewaysRepliesComeBackUnchanged,
+    )
+
     @Test fun `every operation the AWS IP Rotator's contract samples cover is checked here`() {
-        assertEquals(setOf("testGateways", "createGateways"), ContractSamples.operations())
+        assertEquals(ContractSamples.operations(), sampleChecks.keys, "Each sampled operation needs a check in sampleChecks.")
     }
 
-    @Test fun `the testGateways replies AWS IP Rotator's contract samples hold come back unchanged`() {
-        val samples = ContractSamples.of("testGateways")
+    /** One test for each operation. They share one instance of this class, so each check sets the replies it relies on. */
+    @TestFactory fun `the replies AWS IP Rotator's contract samples hold come back unchanged`() = sampleChecks.map { (operation, check) ->
+        dynamicTest("the $operation replies come back unchanged") { check(ContractSamples.of(operation)) }
+    }
+
+    private fun testGatewaysRepliesComeBackUnchanged(samples: List<ContractSamples.Sample>) {
         assertEquals(setOf("gatewayUrls-with-headers.json", "domain-with-headers.json"), samples.map { it.name }.toSet())
         for (sample in samples) {
             val request = sample.request
@@ -659,8 +672,7 @@ class GatewayToolsTest {
     }
 
     /** Both creation tools return the rotator's creation reply, so each must return every sampled one unchanged. */
-    @Test fun `the createGateways replies AWS IP Rotator's contract samples hold come back unchanged from both creation tools`() {
-        val samples = ContractSamples.of("createGateways")
+    private fun createGatewaysRepliesComeBackUnchanged(samples: List<ContractSamples.Sample>) {
         assertEquals(setOf("targetUrl-without-path.json", "targetUrl-with-path.json"), samples.map { it.name }.toSet())
         assertEquals(listOf("targetUrl-with-path.json"), samples.filter { "note" in it.reply }.map { it.name })
         for (sample in samples) {
