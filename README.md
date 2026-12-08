@@ -196,7 +196,7 @@ A deleted gateway is removed from every domain mapping that used it, reported in
 
 | Tool | Description |
 |------|-------------|
-| `send_http1_request` | Send an HTTP/1.1 request and return the response |
+| `send_http1_request` | Send an HTTP/1.1 request and return the response. Its request line and headers are normalised as for `create_repeater_tab`; the body is passed through unchanged |
 | `send_http2_request` | Send an HTTP/2 request and return the response |
 
 ### Burp UI Integration
@@ -249,7 +249,7 @@ Repeater/Intruder, driven programmatically.
 | Tool | Description |
 |------|-------------|
 | `replay_proxy_history_item` | Replay a captured request with surgical mutations (`replacements` / `setHeaders` / `updateParams` / `setBody` / `setPath` / `setMethod` / retarget host:port:tls) and transport control (`httpMode` AUTO\|HTTP_1\|HTTP_2\|HTTP_2_IGNORE_ALPN, `sni`, `redirectionMode`, `responseTimeoutMs`). Returns the exact request sent + the response. |
-| `intruder_batch` | Programmatic Intruder: substitute a `marker` in a base request (`baseId` from history, or `baseContent` + target) with each `payload`, send (optional `throttleMs`), return per-payload status/length/timing. Unlike `send_to_intruder` (UI only), this executes and returns results. |
+| `intruder_batch` | Programmatic Intruder: substitute a `marker` in a base request (`baseId` from history, or `baseContent` + target) with each `payload`, send (optional `throttleMs`), return per-payload status/length/timing. Unlike `send_to_intruder` (UI only), this executes and returns results. A `baseContent` has its request line and headers normalised as for `create_repeater_tab`; its body is passed through unchanged apart from the marker substitution. |
 | `get_site_map` | List endpoints Burp discovered in the site map (populated by browsing), optionally filtered by url `prefix` (paginated). |
 
 > Fingerprint note: these tools send via Burp's HTTP stack, so the TLS/JA3 the target sees is Burp's
@@ -272,7 +272,7 @@ Repeater/Intruder, driven programmatically.
 | `get_intercepted_requests` | List pending intercepted HTTP requests |
 | `get_intercepted_responses` | List pending intercepted HTTP responses |
 | `get_intercepted_message_detail` | Get full raw content of an intercepted message |
-| `forward_intercepted_message` | Forward a message, optionally with modifications |
+| `forward_intercepted_message` | Forward a message, optionally with modifications (`modifiedRaw` or `replacements`). A modified message's start line and headers get CRLF line endings and a closing blank line; the body is passed through unchanged |
 | `drop_intercepted_message` | Drop a message, preventing delivery |
 
 ## Agent Intercept

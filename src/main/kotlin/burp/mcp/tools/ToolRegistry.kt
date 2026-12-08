@@ -201,10 +201,9 @@ fun Server.registerTools(
     registerGatewayTools()
 
     // 1. send_http1_request
-    mcpTool<SendHttp1Request>("Issues an HTTP/1.1 request and returns the response.") {
+    mcpTool<SendHttp1Request>("Issues an HTTP/1.1 request and returns the response. $CRLF_HEADER_BLOCK") {
         api.logging().logToOutput("MCP HTTP/1.1 request: $targetHostname:$targetPort")
-        val fixedContent = content.replace("\r", "").replace("\n", "\r\n")
-        val request = HttpRequest.httpRequest(toMontoyaService(), fixedContent)
+        val request = HttpRequest.httpRequest(toMontoyaService(), withCrlfHeaderBlock(content))
         val response = api.http().sendRequest(request)
         requestHistory.record(response?.request() ?: request, response?.response(), "HTTP/1.1")
         response?.toString() ?: "<no response>"
@@ -558,7 +557,9 @@ fun Server.registerTools(
         "Provide either modifiedRaw (a complete replacement raw HTTP message) OR replacements " +
         "(a list of {find, replace} pairs applied in order to the original raw message). Use replacements " +
         "for small targeted edits to large bodies (e.g. tampering a single field in a multi-megabyte JSON " +
-        "request) so you do not need to reproduce the whole message. Omit both to forward unchanged."
+        "request) so you do not need to reproduce the whole message. Omit both to forward unchanged. A modified " +
+        "message's start line and headers get CRLF line endings and the blank line that ends them, so LF-only " +
+        "modifiedRaw works; its body is passed through unchanged."
     ) {
         val message = interceptManager.store.getMessage(messageId)
             ?: return@mcpTool "No pending message found with ID: $messageId"
@@ -968,7 +969,9 @@ fun Server.registerTools(
     mcpTool<IntruderBatch>(
         "Runs an Intruder-style batch: takes a base request (baseId from proxy history, or baseContent + " +
         "targetHostname/targetPort/usesHttps), substitutes the literal marker with each payload, sends them " +
-        "(optionally throttled with throttleMs), and returns per-payload status/length/timing. Unlike " +
+        "(optionally throttled with throttleMs), and returns per-payload status/length/timing. A baseContent's " +
+        "request line and headers get CRLF line endings and the blank line that ends them; its body is passed " +
+        "through unchanged apart from the marker substitution. Unlike " +
         "send_to_intruder (UI only), this executes and returns results. Set httpMode to pin the HTTP version. " +
         "Every payload's full request/response is recorded in the MCP request log (project file + Request Log " +
         "tab + get_mcp_request_history), so the batch is reviewable after the fact. Set saveToProject=true to " +
@@ -987,7 +990,7 @@ fun Server.registerTools(
             baseContent != null && targetHostname != null && targetPort != null && usesHttps != null ->
                 HttpRequest.httpRequest(
                     HttpService.httpService(targetHostname, targetPort, usesHttps),
-                    baseContent.replace("\r", "").replace("\n", "\r\n")
+                    withCrlfHeaderBlock(baseContent)
                 )
             else -> return@mcpTool "Error: provide baseId, or baseContent + targetHostname + targetPort + usesHttps."
         }

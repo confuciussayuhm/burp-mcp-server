@@ -5,6 +5,7 @@ import burp.api.montoya.core.Registration
 import burp.api.montoya.http.message.requests.HttpRequest
 import burp.api.montoya.http.message.responses.HttpResponse
 import burp.api.montoya.proxy.http.*
+import burp.mcp.tools.withCrlfHeaderBlock
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
@@ -124,7 +125,7 @@ class InterceptManager(private val api: MontoyaApi) {
                     val request = if (resolution.modifiedRaw != null) {
                         HttpRequest.httpRequest(
                             interceptedRequest.httpService(),
-                            normalizeLineEndings(resolution.modifiedRaw)
+                            withCrlfHeaderBlock(resolution.modifiedRaw)
                         )
                     } else {
                         interceptedRequest
@@ -184,7 +185,7 @@ class InterceptManager(private val api: MontoyaApi) {
             when (val resolution = future.get(TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
                 is MessageResolution.Forward -> {
                     val response = if (resolution.modifiedRaw != null) {
-                        HttpResponse.httpResponse(normalizeLineEndings(resolution.modifiedRaw))
+                        HttpResponse.httpResponse(withCrlfHeaderBlock(resolution.modifiedRaw))
                     } else {
                         interceptedResponse
                     }
@@ -208,16 +209,4 @@ class InterceptManager(private val api: MontoyaApi) {
     private fun handleResponseToBeSent(interceptedResponse: InterceptedResponse): ProxyResponseToBeSentAction {
         return ProxyResponseToBeSentAction.continueWith(interceptedResponse)
     }
-
-    /**
-     * Normalizes line endings in a raw HTTP message to CRLF.
-     *
-     * MCP clients typically supply `modifiedRaw` with bare LF line endings. Burp's
-     * HttpRequest/HttpResponse parser expects CRLF — in particular a CRLFCRLF header/body
-     * separator. A bare-LF message parses with no blank line terminating the header block,
-     * producing a malformed request that upstream WAFs reject. Collapse any CR / CRLF / LF
-     * mix to LF first, then expand uniformly to CRLF so the message is always well-formed.
-     */
-    private fun normalizeLineEndings(raw: String): String =
-        raw.replace("\r\n", "\n").replace("\r", "\n").replace("\n", "\r\n")
 }
