@@ -25,6 +25,7 @@ import javax.management.ObjectName
 import javax.management.StandardMBean
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 class GatewayToolsTest {
@@ -635,6 +636,7 @@ class GatewayToolsTest {
     private val sampleChecks: Map<String, (List<ContractSamples.Sample>) -> Unit> = mapOf(
         "testGateways" to ::testGatewaysRepliesComeBackUnchanged,
         "createGateways" to ::createGatewaysRepliesComeBackUnchanged,
+        "creationProgress" to ::creationProgressRepliesComeBackUnchanged,
     )
 
     @Test fun `every operation the AWS IP Rotator's contract samples cover is checked here`() {
@@ -686,6 +688,20 @@ class GatewayToolsTest {
             val sent = listOf("createGateways", sample.requestText("targetUrl"), sample.requestText("stageName")) +
                 request.getValue("regions").jsonArray.map { it.jsonPrimitive.content } + sample.requestText("addToDomainMapping")
             assertEquals(listOf(sent, listOf("creationProgress", "20")), calls, sample.name)
+        }
+    }
+
+    /** The progress tool returns a creation still running unchanged, and asks the rotator to wait as long as the call says. */
+    private fun creationProgressRepliesComeBackUnchanged(samples: List<ContractSamples.Sample>) {
+        assertEquals(setOf("running.json"), samples.map { it.name }.toSet())
+        for (sample in samples) {
+            // The sample's call is written with get_aws_gateway_creation_progress' argument names, so it is that tool's arguments.
+            val waitSeconds = sample.requestText("waitSeconds")
+            assertNotEquals("20", waitSeconds, "${sample.name} waits the tool's default, so it cannot show waitSeconds is passed on.")
+            calls.clear()
+            progressResult = sample.reply.toString()
+            assertEquals(progressResult, call("get_aws_gateway_creation_progress", sample.request.toString()).successText(), sample.name)
+            assertEquals(listOf(listOf("creationProgress", waitSeconds)), calls, sample.name)
         }
     }
 
