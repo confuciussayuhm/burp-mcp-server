@@ -206,6 +206,7 @@ The samples in `src/test/resources/contract/` are replies that the rotator's `Ga
 
 - `testGateways/`: `test_aws_gateways` replies for chosen gateway URLs and for a domain, both with headers.
 - `createGateways/`: `create_aws_gateways` replies for a `targetUrl` without a path (each final status at least once, `FAILED` both with an `apiId` and without, and a `mapping`) and for one with a path (a `note`, and no `mapping`). `get_aws_gateway_creation_progress` must return the same replies.
+- `creationProgress/`: a `get_aws_gateway_creation_progress` reply for a creation still `RUNNING` (one region `CREATED`, one `EXISTS`, one `CHECKING` and one `CREATING`, so `completed` is less than `total`), asked for with a `waitSeconds` other than the default, which the tool must pass on to the rotator.
 
 The rotator keeps the originals at the same paths in its own repo. After a deliberate change to a reply, its test rewrites them there when run with `-DupdateContract=true`; copy them here, and delete any sample the rotator no longer has. A folder for an operation that no test here checks fails the tests until one does.
 
